@@ -1,0 +1,17 @@
+# Local credentials and machine-specific settings
+.env
+.env.*
+!.env.example
+project.private.config.json
+
+# Dependencies and generated output
+node_modules/
+backend/node_modules/
+backend/dist/
+dist/
+miniprogram_npm/.cache/
+
+# OS and editor files
+.DS_Store
+*.log
+*.swp

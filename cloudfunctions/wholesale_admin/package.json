@@ -1,0 +1,1 @@
+{"name":"wholesale_admin","version":"1.0.0","private":true,"main":"index.js","dependencies":{"@cloudbase/node-sdk":"4.2.0"}}

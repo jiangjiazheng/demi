@@ -1,0 +1,12 @@
+<view class="wrap">
+  <goods-category
+    wx:if="{{list.length && !loading && !loadFailed}}"
+    level="{{3}}"
+    custom-class="goods-category-class"
+    category="{{list}}"
+    bind:changeCategory="onChange"
+  />
+  <view class="category-status" wx:elif="{{loading}}">正在加载分类…</view>
+  <view class="category-status" wx:elif="{{loadFailed}}" bind:tap="init">分类加载失败，点击重试</view>
+  <view class="category-status" wx:else>暂无商品分类</view>
+</view>

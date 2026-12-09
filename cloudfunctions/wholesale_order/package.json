@@ -1,0 +1,10 @@
+{
+  "name": "wholesale_order",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "dependencies": {
+    "@cloudbase/node-sdk": "4.2.0",
+    "wx-server-sdk": "5.0.1-beta.1"
+  }
+}
