@@ -1,9 +1,13 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue';
+import { ElMessageBox } from 'element-plus';
 import cloudbase from '@cloudbase/js-sdk';
 import zhCn from 'element-plus/es/locale/lang/zh-cn';
+import { readPublicGoods } from './publicGoods';
 import GoodsPanel from './GoodsPanel.vue';
+import { readPublicCategories } from './publicCategories';
 import CategoriesPanel from './CategoriesPanel.vue';
+import { readPublicSettings } from './publicSettings';
 import SettingsPanel from './SettingsPanel.vue';
 import AdminSidebar from './AdminSidebar.vue';
 import { loadNavigation } from './navigation';
@@ -81,11 +85,22 @@ const restoring = ref(Boolean(app));
 const busy = ref(false);
 const error = ref('');
 const pageData = ref(emptyPage());
+const ordersLoaded = ref(false);
+const orderNotice = ref('');
+const orderManagementAvailable = computed(() => features.value.includes('orders.manage'));
 const detail = ref(null);
 const detailOpen = ref(false);
+const archivedOrders = ref(false);
+const fulfillment = reactive({ carrier: '', trackingNo: '' });
+const receipt = reactive({ amount: '', method: 'transfer', note: '', requestId: '' });
+const canReceiveOffline = computed(() => features.value.includes('orders.receiveOffline') &&
+  detail.value?.paymentMethod === 'offline' && detail.value.merchantDeliveredAt &&
+  !detail.value.archivedByMerchant && Number(detail.value.orderStatus) === 40 && detail.value.unpaidAmount > 0);
+const canFulfill = computed(() => features.value.includes('orders.fulfillment') &&
+  detail.value?.fulfillmentEligible && !detail.value.archivedByMerchant);
 const navigation = ref(loadNavigation());
 const activeModule = ref(navigation.value.find(({ visible }) => visible).id);
-const moduleRequires = { categories: 'categories.list', settings: 'settings.get' };
+const moduleRequires = { settings: 'settings.get' };
 const moduleUnavailable = computed(() => {
   const required = moduleRequires[activeModule.value];
   return required && !features.value.includes(required);
@@ -94,6 +109,9 @@ const moduleUnavailable = computed(() => {
 function selectModule(id) {
   error.value = '';
   activeModule.value = id;
+  if (authorized.value && id === 'orders' && !ordersLoaded.value) {
+    void run(() => loadPage(1, {}));
+  }
 }
 
 function configureNavigation(items) {
@@ -113,7 +131,7 @@ const detailFields = computed(() => {
     ['订单号', order.orderNo], ['订单状态', order.orderStatusName || statusFor(order)?.label || order.orderStatus],
     ['付款方式', paymentMethod(order)], ['付款状态', paymentStatus(order)],
     ['应付', money(order.paymentAmount ?? order.totalAmount)], ['已付', money(order.paidAmount)],
-    ['待付', money(order.unpaidAmount)], ['收货信息', contact], ['物流单号', address.logisticsNo], ['备注', order.remark],
+    ['待付', money(order.unpaidAmount)], ['收货信息', contact], ['配送方式／物流公司', address.logisticsCompanyName || address.logisticsCompany], ['物流单号', address.logisticsNo], ['备注', order.remark],
   ];
 });
 
@@ -137,6 +155,9 @@ function clearOrders() {
   detailOpen.value = false;
   detail.value = null;
   pageData.value = emptyPage();
+  ordersLoaded.value = false;
+  orderNotice.value = '';
+  archivedOrders.value = false;
   resetFilters();
 }
 
@@ -159,21 +180,31 @@ async function run(task) {
 }
 
 async function loadPage(page, query) {
-  const result = await call('orders.list', { ...query, page });
+  const result = await call('orders.list', { ...query, page, ...(features.value.includes('orders.fulfillment') && { archived: archivedOrders.value }) });
   pageData.value = { ...result, query, page };
+  ordersLoaded.value = true;
 }
 
-async function openOrders() {
-  const session = await call('session');
+async function openAdmin() {
+  const includeOrders = activeModule.value === 'orders';
+  const session = await call('session', { includeOrders });
   features.value = Array.isArray(session?.features) ? session.features : [];
   authorized.value = true;
-  await loadPage(1, {});
+  if (!includeOrders) return;
+  if (session?.initialOrders) {
+    pageData.value = { ...session.initialOrders, query: {}, page: 1 };
+    ordersLoaded.value = true;
+  } else if (session?.initialOrdersError) {
+    throw new Error(session.initialOrdersError);
+  } else {
+    await loadPage(1, {});
+  }
 }
 
 onMounted(async () => {
   if (!app) return;
   await run(async () => {
-    if (await getSession()) await openOrders();
+    if (await getSession()) await openAdmin();
   });
   restoring.value = false;
 });
@@ -188,7 +219,7 @@ function login() {
     } finally {
       credentials.password = '';
     }
-    await openOrders();
+    await openAdmin();
   });
 }
 
@@ -203,7 +234,104 @@ function logout() {
 function showDetail(order) {
   return run(async () => {
     detail.value = await call('orders.detail', { orderNo: String(order.orderNo) });
+    Object.assign(fulfillment, { carrier: '', trackingNo: '' });
+    Object.assign(receipt, { amount: '', method: 'transfer', note: '', requestId: '' });
     detailOpen.value = true;
+  });
+}
+
+function canConfirm(order) {
+  return order?.orderNo != null && !order.archivedByMerchant && Number(order.orderStatus) === 10 &&
+    order.orderStatusName === '待商家确认' && !order.merchantConfirmedAt;
+}
+
+function canArchive(order) {
+  return order?.orderNo != null && !order.archivedByMerchant && [50, 80].includes(Number(order.orderStatus));
+}
+
+function applyOrderUpdate(result) {
+  const order = result?.order;
+  if (!order || order.orderNo == null) return false;
+  const row = pageData.value.rows.find(item => String(item.orderNo) === String(order.orderNo));
+  if (!row || Number(row.orderStatus) !== Number(order.orderStatus)) return false;
+  Object.assign(row, order);
+  return true;
+}
+
+async function changeOrder(action, order) {
+  const confirming = action === 'orders.confirm';
+  if (!orderManagementAvailable.value || !(confirming ? canConfirm(order) : canArchive(order))) return;
+  const orderNo = String(order.orderNo);
+  const accepted = await ElMessageBox.confirm(
+    confirming ? '确认后订单显示为待发货，付款状态保持原样。' : '归档后订单会移出商家列表，客户仍可查询。',
+    confirming ? '确认接单' : '归档订单',
+    { type: confirming ? 'info' : 'warning', confirmButtonText: '确认', cancelButtonText: '取消' },
+  ).then(() => true, () => false);
+  if (!accepted) return;
+  return run(async () => {
+    orderNotice.value = '';
+    const result = await call(action, { orderNo });
+    detailOpen.value = false;
+    orderNotice.value = confirming ? '已确认接单，订单待发货' : '订单已归档';
+    if (!applyOrderUpdate(result)) await loadPage(confirming ? pageData.value.page : 1, pageData.value.query);
+  });
+}
+
+async function recordOfflineReceipt() {
+  if (busy.value || !canReceiveOffline.value) return;
+  const input = receipt.amount.trim();
+  const [whole, fraction = ''] = input.split('.');
+  const amount = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+  if (!/^\d+(\.\d{1,2})?$/.test(input) || !Number.isSafeInteger(amount) ||
+      amount <= 0 || amount > detail.value.unpaidAmount) {
+    return run(() => { throw new Error('请输入有效的实收金额，且不能超过待付金额'); });
+  }
+  const accepted = await ElMessageBox.confirm('确认登记实收 ' + money(amount) + '？', '线下收款', {
+    type: 'warning', confirmButtonText: '登记', cancelButtonText: '返回',
+  }).then(() => true, () => false);
+  if (!accepted) return;
+  return run(async () => {
+    orderNotice.value = '';
+    receipt.requestId ||= globalThis.crypto.randomUUID();
+    await call('orders.receiveOffline', {
+      orderNo: String(detail.value.orderNo), requestId: receipt.requestId,
+      amount, method: receipt.method, note: receipt.note,
+    });
+    detailOpen.value = false;
+    orderNotice.value = '线下收款已登记';
+    await loadPage(pageData.value.page, pageData.value.query);
+  });
+}
+
+async function submitFulfillment(action, label, params = {}) {
+  const orderNo = String(detail.value.orderNo);
+  const options = { type: 'warning', confirmButtonText: '确认', cancelButtonText: '返回' };
+  const accepted = await (action === 'orders.cancel'
+    ? ElMessageBox.prompt('取消后将释放这笔订单的锁定库存。', '取消订单', {
+      ...options, inputPlaceholder: '取消原因',
+      inputValidator: value => Boolean(value?.trim()) && value.length <= 200 || '请输入 200 字以内的取消原因',
+    }).then(({ value }) => ({ reason: value }))
+    : ElMessageBox.confirm('确认执行「' + label + '」？', label, options).then(() => ({}))
+  ).catch(reason => {
+    if (['cancel', 'close'].includes(reason)) return null;
+    throw reason;
+  });
+  if (!accepted) return;
+  return run(async () => {
+    orderNotice.value = '';
+    const result = await call(action, { orderNo, ...params, ...accepted });
+    detailOpen.value = false;
+    orderNotice.value = label + '成功';
+    if (!applyOrderUpdate(result)) await loadPage(pageData.value.page, pageData.value.query);
+  });
+}
+
+function toggleArchived() {
+  return run(async () => {
+    archivedOrders.value = !archivedOrders.value;
+    pageData.value = emptyPage();
+    resetFilters();
+    await loadPage(1, {});
   });
 }
 
@@ -240,13 +368,25 @@ function changePage(offset) {
         </el-card>
         <el-alert v-else-if="moduleUnavailable" title="此页面需要更新云端管理服务" type="warning" show-icon
           :closable="false" description="当前仍可查询订单和商品。云函数更新后，刷新网页即可使用此页面。" />
-        <GoodsPanel v-else-if="activeModule === 'goods'" :call="call" :run="run" :busy="busy" :money="money"
-          :detail-available="features.includes('goods.detail')" :name-search-available="features.includes('goods.searchByTitle')" />
-        <CategoriesPanel v-else-if="activeModule === 'categories'" :call="call" :run="run" :busy="busy" />
-        <SettingsPanel v-else-if="activeModule === 'settings'" :call="call" :run="run" :busy="busy"
-          :expanded="features.includes('settings.expanded')" />
-        <section v-else>
-          <h1>订单管理</h1>
+        <KeepAlive v-else>
+          <GoodsPanel v-if="activeModule === 'goods'" :call="call" :run="run" :busy="busy" :money="money"
+            :read-public="(query, page) => readPublicGoods(app, query, page)"
+            :manage="features.includes('goods.manage')" :archive-available="features.includes('goods.archive')" :detail-available="features.includes('goods.detail')" :name-search-available="features.includes('goods.searchByTitle')" />
+          <CategoriesPanel v-else-if="activeModule === 'categories'" :call="call" :run="run" :busy="busy" :manage="features.includes('categories.manage')"
+            :edit-available="features.includes('categories.list')" :read-public="() => readPublicCategories(app)" />
+          <SettingsPanel v-else-if="activeModule === 'settings'" :call="call" :run="run" :busy="busy"
+            :expanded="features.includes('settings.expanded')" :read-public="key => readPublicSettings(app, key)" />
+        </KeepAlive>
+        <section v-if="authorized && !restoring && activeModule === 'orders'">
+          <div class="page-heading">
+            <h1>订单管理</h1>
+            <el-button v-if="features.includes('orders.fulfillment')" :disabled="busy" @click="toggleArchived">
+              {{ archivedOrders ? '返回正常订单' : '查看已归档' }}
+            </el-button>
+          </div>
+          <el-alert v-if="!orderManagementAvailable" class="notice" type="info" :closable="false"
+            title="确认接单和归档将在管理云函数更新后开放。" />
+          <el-alert v-if="orderNotice" class="notice" type="success" :title="orderNotice" :closable="false" />
           <el-card class="filter-card" shadow="never">
             <el-form label-position="top" class="filters" :disabled="busy"
               @submit.prevent="run(() => loadPage(1, filtersFrom(filters)))">
@@ -290,9 +430,13 @@ function changePage(offset) {
             <el-table-column label="待付" min-width="90" align="right">
               <template #default="{ row }">{{ money(row.unpaidAmount) }}</template>
             </el-table-column>
-            <el-table-column label="操作" width="80" align="center">
+            <el-table-column label="操作" :width="orderManagementAvailable ? 155 : 80" fixed="right" align="center">
               <template #default="{ row }">
                 <el-button link type="primary" :disabled="busy || row.orderNo == null" @click="showDetail(row)">查看</el-button>
+                <el-button v-if="orderManagementAvailable && canConfirm(row)" link type="primary"
+                  :disabled="busy" @click="changeOrder('orders.confirm', row)">确认接单</el-button>
+                <el-button v-if="orderManagementAvailable && canArchive(row)" link type="danger"
+                  :disabled="busy" @click="changeOrder('orders.remove', row)">删除</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -319,6 +463,40 @@ function changePage(offset) {
               </el-table-column>
               <el-table-column label="数量" prop="buyQuantity" width="68" align="right" />
             </el-table>
+            <el-form v-if="canFulfill && Number(detail.orderStatus) === 10 && detail.merchantPreparedAt"
+              label-position="top" class="filters" :disabled="busy"
+              @submit.prevent="submitFulfillment('orders.dispatch', '确认发货', fulfillment)">
+              <el-form-item label="物流公司或自送说明"><el-input v-model="fulfillment.carrier" maxlength="60" /></el-form-item>
+              <el-form-item label="运单号（自送可留空）"><el-input v-model="fulfillment.trackingNo" maxlength="100" /></el-form-item>
+              <el-button type="primary" native-type="submit" :disabled="!fulfillment.carrier.trim()">确认发货</el-button>
+            </el-form>
+            <el-form v-if="canReceiveOffline" label-position="top" class="filters" :disabled="busy"
+              @submit.prevent="recordOfflineReceipt">
+              <el-form-item label="实收金额（元）"><el-input v-model="receipt.amount" inputmode="decimal" /></el-form-item>
+              <el-form-item label="收款方式">
+                <el-select v-model="receipt.method">
+                  <el-option value="transfer" label="转账" />
+                  <el-option value="cash" label="现金" />
+                  <el-option value="other" label="其他线下方式" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="凭证号或备注"><el-input v-model="receipt.note" maxlength="200" /></el-form-item>
+              <el-button type="primary" native-type="submit" :loading="busy">登记线下收款</el-button>
+            </el-form>
+            <template v-if="detail && orderManagementAvailable" #footer>
+              <el-button v-if="detail.archivedByMerchant && features.includes('orders.fulfillment')" :disabled="busy"
+                @click="submitFulfillment('orders.restore', '恢复订单')">恢复订单</el-button>
+              <el-button v-if="canFulfill && Number(detail.orderStatus) === 10 && detail.merchantConfirmedAt && !detail.merchantPreparedAt"
+                :disabled="busy" @click="submitFulfillment('orders.prepare', '完成配货')">完成配货</el-button>
+              <el-button v-if="canFulfill && Number(detail.orderStatus) === 10 && detail.payStatus === 0 && detail.paidAmount === 0"
+                type="danger" plain :disabled="busy" @click="submitFulfillment('orders.cancel', '取消订单')">取消订单</el-button>
+              <el-button v-if="canFulfill && Number(detail.orderStatus) === 40 && detail.merchantDispatchedAt && !detail.merchantDeliveredAt"
+                type="primary" :disabled="busy" @click="submitFulfillment('orders.deliver', '确认交货')">确认交货</el-button>
+              <el-button v-if="canConfirm(detail)" type="primary" :disabled="busy"
+                @click="changeOrder('orders.confirm', detail)">确认接单</el-button>
+              <el-button v-if="canArchive(detail)" type="danger" plain :disabled="busy"
+                @click="changeOrder('orders.remove', detail)">删除（归档）</el-button>
+            </template>
           </el-dialog>
         </section>
       </el-main>

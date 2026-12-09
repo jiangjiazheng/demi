@@ -161,6 +161,8 @@ async function saveSettings(db, { key, value, revision }) {
   if (source.revision !== revision) return conflict();
   const next = form.merge(value, source.raw, source.baseline);
   if (next == null) return invalid(form.error);
+  const savedSource = await sourceFor(db, key, { row: { value: next } });
+  const saved = { settings: form.read(savedSource.baseline), revision: savedSource.revision, exists: true };
   if (!found.row) {
     if (!form.create) return invalid('找不到现有设置，请先核对集合中的记录');
     try {
@@ -170,14 +172,14 @@ async function saveSettings(db, { key, value, revision }) {
       if (latest.row || latest.duplicate) return conflict();
       throw error;
     }
-    return ok(null);
+    return ok(saved);
   }
   return db.runTransaction(async (transaction) => {
     const doc = transaction.collection(settings).doc(found.row._id);
     const current = first(await doc.get());
     if (!current || token(configValue(current)) !== token(source.raw)) return conflict();
     if (token(source.raw) !== token(next)) await doc.update({ value: db.command.set(next) });
-    return ok(null);
+    return ok(saved);
   });
 }
 

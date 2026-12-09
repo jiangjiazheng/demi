@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 
-const props = defineProps({ call: Function, run: Function, busy: Boolean, expanded: Boolean });
+const props = defineProps({ call: Function, run: Function, busy: Boolean, expanded: Boolean, readPublic: Function });
 const basicTabs = [
   { key: 'home', label: '首页设置' },
   { key: 'searchPopular', label: '热门搜索' },
@@ -24,7 +24,13 @@ const toLines = (value) => value.split('\n').map((line) => line.trim()).filter(B
 
 async function read(key) {
   form.value = null;
-  const data = await props.call('settings.get', { key });
+  // Public records can be read through PGDoc. Use the admin endpoint for other forms
+  // and when permissions, missing records or conflicts prevent a direct read.
+  const publicData = await props.readPublic(key).catch(() => null);
+  applySettings(publicData ?? await props.call('settings.get', { key }));
+}
+
+function applySettings(data) {
   revision.value = data.revision;
   form.value = {
     ...data.settings,
@@ -68,9 +74,10 @@ function save() {
   return props.run(async () => {
     const key = selected.value;
     const value = settingsPayload(key, form.value);
-    await props.call('settings.save', { key, value, revision: revision.value });
+    const saved = await props.call('settings.save', { key, value, revision: revision.value });
     message.value = '设置已保存';
-    await read(key);
+    if (saved?.revision) applySettings(saved);
+    else await read(key);
   });
 }
 

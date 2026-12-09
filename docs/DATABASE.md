@@ -144,4 +144,16 @@ npm run db:migrate
 
 商家商品管理复用 `wholesale_goods`。商品编号兼容 `_id` 和 `spuId`。上下架读取沿用小程序约定，`0`、`"0"` 和 `false` 为下架，保存写数字 `0` 或 `1`。主分类保存到 `categoryId`，保留 `categoryIds` 的已有补充关系；首页栏目保留键的原始类型。修改已有 SKU 售价时，优先更新 `priceInfo` 里 `priceType=1` 的价格，否则使用 `price`。同一事务重新计算商品最低和最高售价，保留库存、规格、成本及其他字段。金额仍为整数分。
 
-分类改名仅更新 `wholesale_categories` 的 `tree` 文档中的名称；现有分类 ID 和层级不变。店铺设置支持更新 `home`、`searchPopular`、`customerService` 的现有记录，沿用 `_id` 或 `key` 查找，拒绝重复项。首页栏目编辑支持改名和排序，保留栏目键、其他字段和商品关联。此批无需新集合或迁移。
+后台维护 `wholesale_categories` 的 `tree.items`，支持新增一级和子分类、编辑名称和 `thumbnail` 图片地址，以及删除无子分类且未被商品引用的分类。新增节点使用稳定的 `categoryId`。后台展示时折叠模板遗留的同名分组，原有分类层级和商品关联无需迁移。店铺设置支持更新 `home`、`searchPopular`、`customerService` 的现有记录，沿用 `_id` 或 `key` 查找，拒绝重复项。首页栏目编辑支持改名和排序，保留栏目键、其他字段和商品关联。此批无需新集合或迁移。
+
+## 商品和订单归档
+
+商品新增为单 SKU、线下付款、默认下架。商品删除将 `isPutOnSale` 设为 0 并标记 `archivedByMerchant: true`。已完成或已取消的订单可以通过同一标记移出商家列表。两种归档都保留原始记录，历史文档缺少标记时照常显示，无需回填。
+
+商家确认接单时记录 `merchantConfirmedAt`，兼容现有状态码 10，并将显示名称从「待商家确认」更新为「待发货」。确认与归档通过管理云函数事务写入，不改动货款和库存。
+
+### 线下收款登记
+
+计划使用受保护的 `wholesale_payment_records` 集合。客户端不直接读写，管理员通过 `orders.receiveOffline` 登记。上线前先核对集合与权限，再在管理云函数设置 `WHOLESALE_OFFLINE_RECEIPTS=true`。未启用时接口拒绝登记。流水记录订单号、幂等请求编号、金额（整数分）、方式、备注、操作者及时间。仅允许给已交货的线下订单登记，可部分付款。流水与订单已付、待付及付款状态在同一事务更新，收齐后订单进入交易完成。零金额订单在交货时完成，不生成收款流水。上线前须验证同一请求重复提交、并发提交、事务回滚及普通账号访问限制。
+
+发货物流公司新写入 `logisticsVO.logisticsCompanyName`。小程序和后台兼容读取历史 `logisticsCompany`。

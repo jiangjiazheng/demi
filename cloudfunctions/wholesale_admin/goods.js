@@ -1,3 +1,4 @@
+const { randomUUID } = require('node:crypto');
 const { options, token, first, url, list } = require('./catalog');
 const collection = 'wholesale_goods';
 const fields = { _id: true, title: true, spuId: true, isPutOnSale: true,
@@ -19,7 +20,7 @@ function summary(row) {
   };
 }
 
-async function listGoods(db, { productId = '', keyword = '', sale, page = 1 }) {
+async function listGoods(db, { productId = '', keyword = '', sale, archived = false, page = 1 }) {
   if (typeof productId !== 'string' || productId.length > 128 || !Number.isSafeInteger(page) || page < 1 || page > 10000) {
     return invalid('商品编号或页码无效');
   }
@@ -27,7 +28,9 @@ async function listGoods(db, { productId = '', keyword = '', sale, page = 1 }) {
   if (typeof keyword !== 'string' || keyword.length > 80) return invalid('商品名称关键词最多 80 个字符');
   const goods = db.collection(collection);
   const command = db.command;
-  const filters = [];
+  if (typeof archived !== 'boolean') return invalid('归档筛选无效');
+  const filters = [archived ? { archivedByMerchant: true } :
+    command.or([{ archivedByMerchant: command.exists(false) }, { archivedByMerchant: false }])];
   const id = productId.trim();
   if (id) {
     const ids = [id];
@@ -78,7 +81,7 @@ function editable(row) {
 async function detailGoods(db, { id }) {
   if (!validId(id)) return invalid('商品编号无效');
   const [row, choices] = await Promise.all([db.collection(collection).doc(id).get().then(first), options(db)]);
-  if (!row) return { code: 'NOT_FOUND', message: '商品不存在，请刷新列表' };
+  if (!row || row.archivedByMerchant) return { code: 'NOT_FOUND', message: '商品不存在，请刷新列表' };
   const value = editable(row);
   const specGroups = Array.isArray(row.specList) ? row.specList : [];
   const skus = (Array.isArray(row.skuList) ? row.skuList : []).map((sku) => ({
@@ -125,7 +128,7 @@ async function saveGoods(db, { id, value, revision }) {
   const result = await db.runTransaction(async (transaction) => {
     const doc = transaction.collection(collection).doc(id);
     const row = first(await doc.get());
-    if (!row) return { code: 'NOT_FOUND', message: '商品不存在，请刷新列表' };
+    if (!row || row.archivedByMerchant) return { code: 'NOT_FOUND', message: '商品不存在，请刷新列表' };
     const previous = editable(row);
     if (token(previous) !== revision) return { code: 'CONFLICT', message: '商品已被修改，请重新打开详情' };
     const patch = {};
@@ -160,4 +163,31 @@ async function saveGoods(db, { id, value, revision }) {
   return result;
 }
 
-module.exports = { listGoods, detailGoods, saveGoods };
+async function createGoods(db, { title, price, stock, primaryImage = '' }) {
+  if (typeof title !== 'string' || !title.trim() || title.trim().length > 240 ||
+      !Number.isSafeInteger(price) || price < 0 || !Number.isSafeInteger(stock) || stock < 0 ||
+      (primaryImage !== '' && !url(primaryImage))) return invalid('请检查名称、售价、库存和主图地址');
+  const id = randomUUID();
+  await db.collection(collection).doc(id).set({
+    spuId: id, title: title.trim(), primaryImage, images: primaryImage ? [primaryImage] : [],
+    desc: [], specList: [], skuList: [{ skuId: id, specInfo: [], price, stockQuantity: stock }],
+    minSalePrice: price, maxSalePrice: price, isPutOnSale: 0, paymentMethod: 'offline',
+  });
+  return ok({ id });
+}
+
+async function archiveGoods(db, { id, action }) {
+  if (!validId(id)) return invalid('商品编号无效');
+  return db.runTransaction(async (transaction) => {
+    const doc = transaction.collection(collection).doc(id);
+    const row = first(await doc.get());
+    if (!row) return invalid('商品不存在');
+    const archivedByMerchant = action === 'goods.remove';
+    if (Boolean(row.archivedByMerchant) !== archivedByMerchant) {
+      await doc.update({ isPutOnSale: 0, archivedByMerchant });
+    }
+    return ok(null);
+  });
+}
+
+module.exports = { listGoods, detailGoods, saveGoods, createGoods, archiveGoods };

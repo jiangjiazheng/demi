@@ -244,7 +244,7 @@ Page({
   onDeliveryClick() {
     const logisticsData = {
       nodes: this.data.logisticsNodes,
-      company: this.data.order.logisticsVO.logisticsCompanyName,
+      company: this.data.order.logisticsVO.logisticsCompanyName || this.data.order.logisticsVO.logisticsCompany || '',
       logisticsNo: this.data.order.logisticsVO.logisticsNo,
       phoneNumber: this.data.order.logisticsVO.logisticsCompanyTel,
     };
