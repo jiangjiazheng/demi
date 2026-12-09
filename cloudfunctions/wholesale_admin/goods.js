@@ -65,6 +65,7 @@ function skuPrice(sku, row) {
 function editable(row) {
   return {
     title: summary(row).title,
+    searchAliases: typeof row.searchAliases === 'string' ? row.searchAliases : '',
     onSale: isOnSale(row.isPutOnSale),
     paymentMethod: row.paymentMethod ?? 'offline',
     categoryId: String(row.categoryId ?? ''),
@@ -133,6 +134,17 @@ async function saveGoods(db, { id, value, revision }) {
     if (token(previous) !== revision) return { code: 'CONFLICT', message: '商品已被修改，请重新打开详情' };
     const patch = {};
     if (previous.title !== value.title) patch.title = value.title.trim();
+    if (value.searchAliases !== undefined) {
+      if (typeof value.searchAliases !== 'string' || value.searchAliases.length > 1000) {
+        return invalid('搜索别名格式无效');
+      }
+      const aliases = [...new Set(value.searchAliases.split(/\r?\n/).map(alias => alias.trim()).filter(Boolean))];
+      if (aliases.length > 20 || aliases.some(alias => [...alias].length > 40)) {
+        return invalid('最多填写 20 个搜索别名，每个不超过 40 字');
+      }
+      const searchAliases = aliases.join('\n');
+      if (previous.searchAliases !== searchAliases) patch.searchAliases = searchAliases;
+    }
     if (previous.onSale !== value.onSale) patch.isPutOnSale = value.onSale ? 1 : 0;
     if (previous.paymentMethod !== value.paymentMethod) patch.paymentMethod = value.paymentMethod;
     if (previous.categoryId !== value.categoryId) {

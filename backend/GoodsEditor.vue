@@ -1,11 +1,12 @@
 <script setup>
 import { reactive, ref } from 'vue';
 
-const props = defineProps({ detail: { type: Object, required: true }, busy: Boolean });
+const props = defineProps({ detail: { type: Object, required: true }, busy: Boolean, searchAliasesAvailable: Boolean });
 const emit = defineEmits(['back', 'save']);
 const initial = props.detail.value;
 const value = reactive({
   ...initial,
+  searchAliases: initial.searchAliases ?? '',
   images: initial.images.join('\n'),
   desc: initial.desc.join('\n'),
   prices: initial.prices.map(({ id, price }) => ({ id, original: price, amount: price == null ? '' :
@@ -35,7 +36,13 @@ function submit() {
     }
     prices.push({ id, price });
   }
-  emit('save', { ...value, images: lines(value.images), desc: lines(value.desc), prices });
+  emit('save', {
+    ...value,
+    searchAliases: props.searchAliasesAvailable ? value.searchAliases : undefined,
+    images: lines(value.images),
+    desc: lines(value.desc),
+    prices,
+  });
 }
 </script>
 
@@ -51,6 +58,11 @@ function submit() {
       <el-form label-position="top" :disabled="busy" @submit.prevent="submit">
         <div class="edit-fields">
           <el-form-item label="商品名称" class="field-wide"><el-input v-model="value.title" :maxlength="240" /></el-form-item>
+          <el-form-item label="搜索别名" class="field-wide">
+            <el-input v-model="value.searchAliases" type="textarea" :rows="3" :maxlength="1000"
+              :disabled="!searchAliasesAvailable"
+              :placeholder="searchAliasesAvailable ? '每行一个，例如：电视盒子、机顶盒分别填两行' : '更新管理云函数后可编辑'" />
+          </el-form-item>
           <el-form-item label="付款方式">
             <el-select v-model="value.paymentMethod">
               <el-option value="offline" label="线下付款" />

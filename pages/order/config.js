@@ -43,7 +43,8 @@ export const OrderButtonTypes = {
   DELETE: 7, // 删除订单
   DELIVERY: 8, // 查看物流
   REBUY: 9, // 再次购买
-  INVITE_GROUPON: 11, //邀请好友拼团
+  INVITE_GROUPON: 11,
+  APPLY_CANCEL: 12, //邀请好友拼团
 };
 
 // 售后服务按钮类型

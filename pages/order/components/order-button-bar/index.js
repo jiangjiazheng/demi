@@ -95,6 +95,9 @@ Component({
         case OrderButtonTypes.CANCEL:
           this.onCancel(this.data.order);
           break;
+        case OrderButtonTypes.APPLY_CANCEL:
+          this.onApplyCancel();
+          break;
         case OrderButtonTypes.CONFIRM:
           this.onConfirm(this.data.order);
           break;
@@ -118,13 +121,13 @@ Component({
       }
     },
 
-    async saveOrderAction(operation, title) {
+    async saveOrderAction(operation, title, params = {}) {
       if (this.orderActionPending) return;
       this.orderActionPending = true;
       try {
         await (operation === 'dispatchConfirmReceived'
           ? dispatchConfirmReceived({ orderNo: this.data.order.orderNo })
-          : request(operation, { orderNo: this.data.order.orderNo }));
+          : request(operation, { orderNo: this.data.order.orderNo, ...params }));
         wx.showToast({ title, icon: 'success' });
         if (operation === 'deleteOrder' && this.data.isBtnMax) wx.navigateBack();
         else this.triggerEvent('refresh');
@@ -144,7 +147,7 @@ Component({
 
     onCancel() {
       if (!config.useMock) {
-        Dialog.confirm({ content: '取消这个待付款订单？', confirmBtn: '确认', cancelBtn: '取消' })
+        Dialog.confirm({ content: '取消这笔待商家确认的订单？', confirmBtn: '确认', cancelBtn: '取消' })
           .then(() => this.saveOrderAction('cancelOrder', '订单已取消'))
           .catch(() => {});
         return;
@@ -154,6 +157,23 @@ Component({
         selector: '#t-toast',
         message: '你点击了取消订单',
         icon: 'check-circle',
+      });
+    },
+
+    onApplyCancel() {
+      wx.showModal({
+        title: '申请取消订单',
+        editable: true,
+        placeholderText: '请输入取消原因',
+        success: ({ confirm, content }) => {
+          if (!confirm) return;
+          const reason = (content || '').trim();
+          if (!reason || reason.length > 200) {
+            wx.showToast({ title: '请输入 1 至 200 字的原因', icon: 'none' });
+            return;
+          }
+          this.saveOrderAction('applyCancelOrder', '申请已提交', { reason });
+        },
       });
     },
 

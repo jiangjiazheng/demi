@@ -1,13 +1,13 @@
 const { receiveOffline } = require('./payments');
 const { fulfill } = require('./fulfillment');
-const fulfillmentActions = ['orders.prepare', 'orders.dispatch', 'orders.deliver', 'orders.cancel'];
+const fulfillmentActions = ['orders.prepare', 'orders.dispatch', 'orders.deliver', 'orders.cancel', 'orders.approveCancel', 'orders.rejectCancel'];
 const { listGoods, detailGoods, saveGoods, createGoods, archiveGoods } = require('./goods');
 
 const { first, listCategories, saveCategory } = require('./catalog');
 const { getSettings, saveSettings } = require('./settings');
 
 const summaryFields = [
-  'orderNo', 'createTime', 'orderStatus', 'orderStatusName', 'merchantConfirmedAt', 'merchantPreparedAt', 'merchantDispatchedAt', 'merchantDeliveredAt', 'archivedByMerchant', 'storeName',
+  'orderNo', 'createTime', 'orderStatus', 'orderStatusName', 'merchantConfirmedAt', 'merchantPreparedAt', 'merchantDispatchedAt', 'merchantDeliveredAt', 'cancelRequest', 'archivedByMerchant', 'storeName',
   'totalAmount', 'paymentAmount', 'paidAmount', 'unpaidAmount', 'payStatus', 'paymentMethod', 'payType',
 ];
 const detailFields = [...summaryFields, 'orderItemVOs', 'logisticsVO', 'remark'];
@@ -66,8 +66,8 @@ async function handleRequest(db, uid, event) {
   const invalid = (message) => ({ code: 'INVALID_REQUEST', message });
   if (event?.action === 'session') {
     const features = [
-      'goods.detail', 'goods.searchByTitle', 'goods.manage', 'goods.archive', 'orders.manage',
-      'orders.fulfillment', 'categories.list', 'categories.manage', 'settings.get', 'settings.expanded',
+      'goods.detail', 'goods.searchByTitle', 'goods.searchAliases', 'goods.manage', 'goods.archive', 'orders.manage',
+      'orders.fulfillment', 'orders.cancelReview', 'categories.list', 'categories.manage', 'settings.get', 'settings.expanded', 'settings.homeDefaultTab',
     ];
     if (process.env.WHOLESALE_OFFLINE_RECEIPTS === 'true') features.push('orders.receiveOffline');
     const data = { features };

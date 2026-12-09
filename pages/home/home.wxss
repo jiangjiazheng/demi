@@ -1,5 +1,6 @@
 page {
   box-sizing: border-box;
+  background: #f7f5f2;
   padding-bottom: calc(env(safe-area-inset-bottom) + 96rpx);
 }
 
@@ -8,11 +9,12 @@ page {
 }
 
 .home-page-header {
-  background: linear-gradient(#fff, #f5f5f5);
+  background: #f7f5f2;
+  padding-top: 12rpx;
 }
 
 .home-page-container {
-  background: #f5f5f5;
+  background: #f7f5f2;
 }
 
 .home-page-container,
@@ -22,8 +24,10 @@ page {
 }
 
 .home-page-header .t-search__input-container {
-  border-radius: 32rpx !important;
-  height: 64rpx !important;
+  border-radius: 36rpx !important;
+  height: 72rpx !important;
+  background: #fff !important;
+  border: 1rpx solid #ebe8e4;
 }
 
 .home-page-header .t-search__input {
@@ -33,6 +37,8 @@ page {
 
 .home-page-header .swiper-wrap {
   margin-top: 20rpx;
+  border-radius: 20rpx;
+  overflow: hidden;
 }
 
 .home-page-header .t-image__swiper {
@@ -42,7 +48,7 @@ page {
 }
 
 .home-page-container .t-tabs {
-  background: #f5f5f5 !important;
+  background: #f7f5f2 !important;
 }
 
 .home-page-container .t-tabs .t-tabs-nav {
@@ -79,7 +85,8 @@ page {
 
 .home-page-container .tabs-external__active {
   color: #333333 !important;
-  font-size: 32rpx;
+  font-size: 28rpx;
+  font-weight: 700;
 }
 
 .home-page-container .tabs-external__track {
@@ -95,7 +102,7 @@ page {
 }
 
 .home-page-container .goods-list-container {
-  background: #f5f5f5 !important;
+  background: #f7f5f2 !important;
   margin-top: 16rpx;
 }
 
@@ -103,7 +110,7 @@ page {
   --td-tab-nav-bg-color: transparent;
   --td-tab-border-color: transparent;
   --td-tab-item-color: #666;
-  --td-tab-track-color: red;
+  --td-tab-track-color: #c83b19;
 }
 
 .home-tab-empty {
@@ -114,5 +121,5 @@ page {
 .home-activity-image {
   display: block;
   width: 100%;
-  border-radius: 12rpx;
+  border-radius: 20rpx;
 }

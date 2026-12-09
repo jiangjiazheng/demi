@@ -18,6 +18,7 @@ function homeFields(raw) {
     swiper: array(raw.swiper),
     tabList: array(raw.tabList).map(({ key, text }) => ({ key, text })),
     activityImg: typeof raw.activityImg === 'string' ? raw.activityImg : '',
+    defaultTabKey: raw.defaultTabKey ?? null,
   };
 }
 
@@ -30,9 +31,13 @@ function mergeHome(value, raw) {
       !Array.isArray(before) || before.length !== value.tabList.length ||
       new Set(value.tabList.map(({ key }) => key)).size !== before.length ||
       before.some(({ key }) => !value.tabList.some((node) => node.key === key))) return null;
+  const { defaultTabKey } = value;
+  if (defaultTabKey !== undefined && defaultTabKey !== null &&
+      !before.some(tab => tab.key === defaultTabKey)) return null;
   return {
     ...raw, swiper: value.swiper,
     ...(activityImg === undefined ? {} : { activityImg }),
+    ...(defaultTabKey === undefined ? {} : { defaultTabKey }),
     tabList: value.tabList.map((node) => ({ ...before.find(({ key }) => key === node.key), text: node.text.trim() })),
   };
 }
@@ -111,7 +116,7 @@ function mergePayment(value, raw) {
 }
 
 const forms = new Map([
-  ['home', { read: homeFields, merge: mergeHome, error: '请检查轮播、活动图地址或栏目名称' }],
+  ['home', { read: homeFields, merge: mergeHome, error: '请检查轮播、活动图地址、栏目名称或默认栏目' }],
   ['searchPopular', { read: (raw) => ({ popularWords: Array.isArray(raw) ? raw : array(raw.popularWords) }),
     merge: mergeSearch, error: '热门搜索词最多 30 个，每个最多 40 个字符' }],
   ['customerService', { read: customerFields, merge: mergeCustomer, error: '请检查客服电话或服务时间' }],

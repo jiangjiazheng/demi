@@ -9,6 +9,7 @@ const orderActions = new Map([
   ['fetchOrdersCount', 'count'],
   ['dispatchCommitPay', 'create'],
   ['cancelOrder', 'cancel'],
+  ['applyCancelOrder', 'applyCancel'],
   ['deleteOrder', 'hide'],
   ['changeOrderAddress', 'changeAddress'],
   ['dispatchConfirmReceived', 'confirmReceived'],

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 
-const props = defineProps({ call: Function, run: Function, busy: Boolean, expanded: Boolean, readPublic: Function });
+const props = defineProps({ call: Function, run: Function, busy: Boolean, expanded: Boolean, homeDefaultTab: Boolean, readPublic: Function });
 const basicTabs = [
   { key: 'home', label: '首页设置' },
   { key: 'searchPopular', label: '热门搜索' },
@@ -34,6 +34,8 @@ function applySettings(data) {
   revision.value = data.revision;
   form.value = {
     ...data.settings,
+    defaultTabKey: data.settings.tabList?.some(tab => tab.key === data.settings.defaultTabKey)
+      ? data.settings.defaultTabKey : null,
     swiper: Array.isArray(data.settings.swiper) ? data.settings.swiper.join('\n') : '',
     popularWords: Array.isArray(data.settings.popularWords) ? data.settings.popularWords.join('\n') : '',
     depositYuan: (data.settings.depositAmount ?? 0) / 100,
@@ -55,7 +57,8 @@ function move(index, offset) {
 function settingsPayload(key, draft) {
   switch (key) {
     case 'home': return { swiper: toLines(draft.swiper), tabList: draft.tabList,
-      ...(props.expanded ? { activityImg: draft.activityImg.trim() } : {}) };
+      ...(props.expanded ? { activityImg: draft.activityImg.trim() } : {}),
+      ...(props.homeDefaultTab ? { defaultTabKey: draft.defaultTabKey } : {}) };
     case 'searchPopular': return { popularWords: toLines(draft.popularWords) };
     case 'customerService': return { servicePhone: draft.servicePhone, serviceTimeDuration: draft.serviceTimeDuration };
     case 'rightsReasons': return Object.fromEntries(reasonGroups.map(({ key }) => [key, draft[key]]));
@@ -109,6 +112,12 @@ if (!props.busy) {
           <el-form-item label="首页轮播图片（每行一个地址）"><el-input v-model="form.swiper" type="textarea" :rows="5" /></el-form-item>
           <el-form-item v-if="expanded" label="首页活动图地址"><el-input v-model="form.activityImg" clearable placeholder="留空则隐藏活动图" /></el-form-item>
           <h2>首页栏目</h2>
+          <el-form-item label="默认展示栏目">
+            <el-select v-model="form.defaultTabKey" clearable :value-on-clear="null" :disabled="!homeDefaultTab"
+              :placeholder="homeDefaultTab ? '沿用原首页默认规则' : '更新管理云函数后可配置'">
+              <el-option v-for="tab in form.tabList" :key="tab.key" :value="tab.key" :label="tab.text" />
+            </el-select>
+          </el-form-item>
           <div v-for="(tab, index) in form.tabList" :key="tab.key" class="setting-row">
             <el-input v-model="tab.text" :maxlength="40" :aria-label="'栏目名称 ' + (index + 1)" />
             <el-button :disabled="index === 0" @click="move(index, -1)">上移</el-button>

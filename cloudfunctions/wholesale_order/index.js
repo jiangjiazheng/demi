@@ -1,5 +1,6 @@
 const cloud = require('wx-server-sdk');
 const cloudbase = require('@cloudbase/node-sdk');
+const { cancelOrder } = require('./cancellation');
 const { CheckoutError, createOrder } = require('./checkout');
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
@@ -14,7 +15,7 @@ function getDatabase() {
   return database;
 }
 const orderStatuses = [5, 10, 40, 50];
-const pendingActions = new Set(['cancel', 'changeAddress', 'confirmReceived', 'requestInvoice']);
+const pendingActions = new Set(['changeAddress', 'confirmReceived', 'requestInvoice']);
 
 const stripOwner = ({ _openid, ...order }) => order;
 const success = (data) => ({ success: true, code: 'Success', data });
@@ -84,11 +85,12 @@ exports.main = async (event) => {
   if (pendingActions.has(action)) {
     return { success: false, message: '此订单操作尚未开放' };
   }
-  if (!['count', 'hide', 'create', 'detail', 'list'].includes(action)) return { success: false, message: '不支持的订单操作' };
+  if (!['count', 'hide', 'create', 'detail', 'list', 'cancel', 'applyCancel'].includes(action)) return { success: false, message: '不支持的订单操作' };
 
   try {
     const db = getDatabase();
     const { command } = db;
+    if (['cancel', 'applyCancel'].includes(action)) return success(await cancelOrder(db, OPENID, event.args?.[0], action === 'applyCancel'));
     if (action === 'create') return await createOrder(db, OPENID, event.args?.[0]);
     if (action === 'detail' || action === 'list') return await readOrders(db, OPENID, action, event.args?.[0]);
     if (action === 'hide') return await hideOrder(db, OPENID, event.args?.[0]?.orderNo);

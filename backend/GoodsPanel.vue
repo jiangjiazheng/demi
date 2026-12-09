@@ -12,6 +12,7 @@ const props = defineProps({
   manage: Boolean,
   archiveAvailable: Boolean,
   nameSearchAvailable: Boolean,
+  searchAliasesAvailable: Boolean,
   money: { type: Function, required: true },
 });
 
@@ -124,7 +125,7 @@ if (!props.busy) {
 </script>
 
 <template>
-  <GoodsEditor v-if="editing" :detail="editing" :busy="busy" @back="editing = null" @save="save" />
+  <GoodsEditor v-if="editing" :detail="editing" :busy="busy" :search-aliases-available="searchAliasesAvailable" @back="editing = null" @save="save" />
   <section v-else>
     <div class="page-heading">
       <h1>商品管理</h1>

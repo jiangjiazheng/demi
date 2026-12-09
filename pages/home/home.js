@@ -52,9 +52,10 @@ Page({
     this.setData({
       pageLoading: true,
     });
-    fetchHome().then(({ swiper, tabList, activityImg }) => {
+    fetchHome().then(({ swiper, tabList, activityImg, defaultTabKey }) => {
       const tabs = tabList || [];
       const activeTab = tabs.find((tab) => tab.key === this.data.activeTabKey)
+        || (!config.useMock && defaultTabKey != null && tabs.find((tab) => tab.key === defaultTabKey))
         || (!config.useMock && tabs.find((tab) => tab.text === '夏日防晒'))
         || tabs[0];
       this.setData({

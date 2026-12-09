@@ -6,6 +6,7 @@ const publicForms = new Map([
     swiper: array(raw.swiper),
     tabList: array(raw.tabList).map(({ key, text }) => ({ key, text })),
     activityImg: typeof raw.activityImg === 'string' ? raw.activityImg : '',
+    defaultTabKey: raw.defaultTabKey ?? null,
   })],
   ['searchPopular', raw => ({
     popularWords: Array.isArray(raw) ? raw : array(raw.popularWords),

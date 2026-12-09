@@ -109,15 +109,19 @@ export function createCloudDatabaseRequest(db, requestOrder) {
     const { keyword, minPrice, maxPrice, sort, sortType, categoryId, unclassified } = params;
     const where = {};
     const term = typeof keyword === 'string' ? keyword.trim().slice(0, 80) : '';
-    if (term) {
-      const literal = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      where.title = db.RegExp({ regexp: literal, options: 'i' });
-    }
+    // Normalize the everyday name before splitting; keep the original for search history.
+    const titleTerm = term.replace(/裙子/g, ' 裙 ');
+    const words = [...new Set(titleTerm.split(/\s+/).filter(Boolean))].slice(0, 8);
+    const titleFilters = words.map((word) => {
+      const literal = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const match = () => db.RegExp({ regexp: literal, options: 'i' });
+      return _.or([{ title: match() }, { searchAliases: match() }]);
+    });
     if (minPrice != null || maxPrice != null) {
       where.minSalePrice = _.gte(Number(minPrice) || 0);
       if (maxPrice != null) where.minSalePrice = where.minSalePrice.and(_.lte(Number(maxPrice)));
     }
-    const filters = Object.keys(where).length ? [where] : [];
+    const filters = Object.keys(where).length ? [where, ...titleFilters] : titleFilters;
     if (categoryId != null) {
       const matchCategory = key(categoryId);
       filters.push(_.or([{ categoryId: matchCategory }, { categoryIds: matchCategory }]));
@@ -432,11 +436,22 @@ export function createCloudDatabaseRequest(db, requestOrder) {
   }
 
   function orderView(row) {
-    const buttons = (row.buttonVOs || []).filter((button) => Number(button.type) !== 7);
+    const buttons = (row.buttonVOs || []).filter((button) => ![2, 7].includes(Number(button.type)));
+    const canCancel = Number(row.orderStatus) === 10 && row.paymentMethod === 'offline' &&
+      row.payStatus === 0 && row.paidAmount === 0 && !row.merchantDispatchedAt &&
+      row.cancelRequest?.status !== 'pending' && Array.isArray(row.orderItemVOs) &&
+      row.orderItemVOs.length > 0 && row.orderItemVOs.every(item => item.goodsDocumentId);
+    if (canCancel) {
+      if (row.merchantConfirmedAt) buttons.push({ type: 12, name: '申请取消' });
+      else if (row.orderStatusName === '待商家确认') buttons.push({ type: 2, name: '取消订单' });
+    }
+    const orderStatusName = row.cancelRequest?.status === 'pending' ? '取消申请待审核' :
+      row.cancelRequest?.status === 'rejected' && Number(row.orderStatus) === 10
+        ? (row.orderStatusName || '待发货') + '（取消申请未通过）' : row.orderStatusName;
     if ([50, '50', 80, '80'].includes(row.orderStatus) && !row.hiddenByUser) {
       buttons.push({ type: 7, name: '隐藏订单', primary: false });
     }
-    return { logisticsVO: {}, paymentVO: {}, orderItemVOs: [], ...clean(row), buttonVOs: buttons, orderId: row.orderId || row._id };
+    return { logisticsVO: {}, paymentVO: {}, orderItemVOs: [], ...clean(row), orderStatusName, buttonVOs: buttons, orderId: row.orderId || row._id };
   }
 
   function rightsView(row) {
