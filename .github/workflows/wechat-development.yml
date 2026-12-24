@@ -1,0 +1,31 @@
+name: Upload WeChat development build
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '开发版版本号，例如 0.2.1'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    runs-on: [self-hosted, linux, wechat-fixed-egress]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install project dependencies
+        run: npm install --no-package-lock --no-audit --no-fund
+        env:
+          HUSKY: '0'
+      - name: Upload to WeChat
+        run: npm run upload:wechat -- "$WECHAT_UPLOAD_VERSION"
+        env:
+          WECHAT_UPLOAD_VERSION: ${{ inputs.version }}
+          WECHAT_CI_PRIVATE_KEY: ${{ secrets.WECHAT_CI_PRIVATE_KEY }}

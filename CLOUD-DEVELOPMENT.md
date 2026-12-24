@@ -1,5 +1,22 @@
 # 微信云开发接入
 
+## 微信小程序真机预览和开发版上传
+
+在微信公众平台的「开发管理 → 开发设置」生成小程序代码上传密钥。将密钥文件的内容保存在运行环境的密钥设置中，绑定为 `WECHAT_CI_PRIVATE_KEY`。也可以把文件保存在仓库之外，通过 `WECHAT_CI_PRIVATE_KEY_PATH` 指定其绝对路径。如果启用了代码上传 IP 白名单，将执行命令的环境出口 IP 加入名单。
+
+从仓库根目录运行 `npm install` 安装开发依赖，再运行 `npm run preview:wechat`。命令从 `project.config.json` 读取 AppID，用微信官方 CI 编译当前工作区。成功后用有预览权限的微信账号扫描 `dist/wechat-preview.png`。每次改动后重新运行命令即可生成新码。
+
+要上传开发版，从仓库根目录运行 `npm run upload:wechat -- 0.2.1`，将示例版本号换成本次版本号。上传成功后在微信公众平台的「版本管理 → 开发版本」核对版本。如需体验版，在该页面选择对应版本并设为体验版。
+
+运行环境需要能访问微信的服务 `servicewechat.com`。如果 Cloud 环境的网络策略不允许访问，可以在能访问该服务的 CI 环境运行同一命令。
+
+### 通过 GitHub Actions 上传开发版
+
+1. 准备一台能访问 GitHub 和 `servicewechat.com` 的云端 Linux 主机，确认它有固定公网出口 IP，并在微信公众平台的代码上传 IP 白名单中添加该 IP。
+2. 在 GitHub 仓库的「Settings → Actions → Runners → New self-hosted runner」注册该主机，添加标签 `wechat-fixed-egress`，确认运行器显示在线。
+3. 在「Settings → Secrets and variables → Actions」添加名为 `WECHAT_CI_PRIVATE_KEY` 的仓库密钥。密钥须对应将要上传分支的 `project.config.json` 中的 AppID。
+4. 工作流进入默认分支后，在「Actions → Upload WeChat development build → Run workflow」选择要上传的分支并填写版本号。
+
 ## 启用 PGDoc 直连和订单云函数
 
 1. 用微信开发者工具导入项目，核对当前生产 AppID `wx01e613a9d0739fbf` 和云环境 `content-caterpillar-d0bmec1b4989`，并在腾讯云云开发控制台确认 Document 插件及集合状态。环境迁移与发布状态见 [环境说明](docs/ENVIRONMENTS.md)。

@@ -4,6 +4,8 @@
   "description": "",
   "main": "app.js",
   "scripts": {
+    "preview:wechat": "node scripts/wechat-ci.cjs preview",
+    "upload:wechat": "node scripts/wechat-ci.cjs upload",
     "db:classify-existing": "node database/migrations/20261208-classify-existing.cjs",
     "db:merge-apparel": "node database/migrations/20261208-merge-apparel.cjs",
     "test": "node --test specs/merchant-backend/*.test.cjs",
@@ -42,6 +44,7 @@
     "eslint-plugin-prettier": "^3.1.2",
     "husky": "^8.0.3",
     "lint-staged": "^10.0.8",
+    "miniprogram-ci": "2.1.31",
     "prettier": "^2.1.2"
   }
 }
