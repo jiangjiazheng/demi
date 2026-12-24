@@ -12,10 +12,9 @@
 
 ### 通过 GitHub Actions 上传开发版
 
-1. 准备一台能访问 GitHub 和 `servicewechat.com` 的云端 Linux 主机，确认它有固定公网出口 IP，并在微信公众平台的代码上传 IP 白名单中添加该 IP。
-2. 在 GitHub 仓库的「Settings → Actions → Runners → New self-hosted runner」注册该主机，添加标签 `wechat-fixed-egress`，确认运行器显示在线。
-3. 在「Settings → Secrets and variables → Actions」添加名为 `WECHAT_CI_PRIVATE_KEY` 的仓库密钥。密钥须对应将要上传分支的 `project.config.json` 中的 AppID。
-4. 工作流进入默认分支后，在「Actions → Upload WeChat development build → Run workflow」选择要上传的分支并填写版本号。
+1. GitHub 托管运行器使用动态公网出口 IP。该工作流适用于微信上传 IP 白名单已关闭的小程序。
+2. 在「Settings → Secrets and variables → Actions」添加名为 `WECHAT_CI_PRIVATE_KEY` 的仓库密钥。密钥须对应将要上传分支的 `project.config.json` 中的 AppID。
+3. 在「Actions → Upload WeChat development build → Run workflow」选择分支并填写版本号，或为要上传的提交推送形如 `wechat-dev-v0.2.1` 的 Git 标签。
 
 ## 启用 PGDoc 直连和订单云函数
 

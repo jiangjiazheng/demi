@@ -1,6 +1,9 @@
 name: Upload WeChat development build
 
 on:
+  push:
+    tags:
+      - 'wechat-dev-v*'
   workflow_dispatch:
     inputs:
       version:
@@ -13,9 +16,17 @@ permissions:
 
 jobs:
   upload:
-    runs-on: [self-hosted, linux, wechat-fixed-egress]
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Check upload credential is configured
+        env:
+          WECHAT_CI_PRIVATE_KEY: ${{ secrets.WECHAT_CI_PRIVATE_KEY }}
+        run: |
+          if [[ -z "$WECHAT_CI_PRIVATE_KEY" ]]; then
+            echo "::error::Configure the GitHub Actions secret WECHAT_CI_PRIVATE_KEY."
+            exit 1
+          fi
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -25,7 +36,7 @@ jobs:
         env:
           HUSKY: '0'
       - name: Upload to WeChat
-        run: npm run upload:wechat -- "$WECHAT_UPLOAD_VERSION"
+        run: npm run upload:wechat -- "${WECHAT_UPLOAD_VERSION#wechat-dev-v}"
         env:
-          WECHAT_UPLOAD_VERSION: ${{ inputs.version }}
+          WECHAT_UPLOAD_VERSION: ${{ inputs.version || github.ref_name }}
           WECHAT_CI_PRIVATE_KEY: ${{ secrets.WECHAT_CI_PRIVATE_KEY }}
