@@ -20,12 +20,6 @@ const menuData = [
     //   url: '',
     //   type: 'coupon',
     // },
-    {
-      title: '积分',
-      tit: '',
-      url: '',
-      type: 'point',
-    },
   ],
   [
     {
