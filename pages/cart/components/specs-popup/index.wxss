@@ -41,6 +41,15 @@
 .specs-popup .section .options .option:not(:last-child) {
   margin-right: 26rpx;
 }
+.specs-popup .section .options .option--active {
+  background-color: #ffece9;
+  color: #fa4126;
+  border: 1rpx solid #fa4126;
+}
+.specs-popup .section .options .option--disabled {
+  color: #bbbbbb;
+  background-color: #f5f5f5;
+}
 .specs-popup .bottom-btn {
   margin-top: 42rpx;
   position: relative;

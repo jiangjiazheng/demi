@@ -1,0 +1,137 @@
+page {
+  background: #f5f7fa;
+}
+
+.help-page {
+  min-height: 100vh;
+  padding: 24rpx 24rpx calc(env(safe-area-inset-bottom) + 40rpx);
+  box-sizing: border-box;
+}
+
+.help-hero {
+  background: linear-gradient(135deg, #134e7a 0%, #1c6ca3 100%);
+  border-radius: 24rpx;
+  padding: 36rpx 32rpx;
+  color: #ffffff;
+  box-shadow: 0 8rpx 24rpx rgba(19, 78, 122, 0.16);
+}
+
+.help-hero__title {
+  font-size: 36rpx;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.help-hero__sub {
+  margin-top: 12rpx;
+  font-size: 24rpx;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.help-list {
+  margin-top: 24rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 20rpx;
+}
+
+.help-card {
+  background: #ffffff;
+  border-radius: 20rpx;
+  box-shadow: 0 4rpx 16rpx rgba(19, 78, 122, 0.05);
+  overflow: hidden;
+}
+
+.help-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 30rpx 28rpx;
+}
+
+.help-card__title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #1a2233;
+}
+
+.help-card__body {
+  padding: 4rpx 28rpx 28rpx;
+  border-top: 1rpx solid #eef2f6;
+}
+
+.help-card__line {
+  display: flex;
+  align-items: flex-start;
+  margin-top: 18rpx;
+}
+
+.help-card__dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background: #134e7a;
+  margin-top: 15rpx;
+  margin-right: 16rpx;
+  flex-shrink: 0;
+}
+
+.help-card__text {
+  flex: 1;
+  font-size: 26rpx;
+  line-height: 1.65;
+  color: #4b5a6b;
+}
+
+.help-service {
+  margin-top: 28rpx;
+  background: #ffffff;
+  border-radius: 20rpx;
+  padding: 28rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20rpx;
+  box-shadow: 0 4rpx 16rpx rgba(19, 78, 122, 0.05);
+}
+
+.help-service__info {
+  flex: 1;
+  min-width: 0;
+}
+
+.help-service__title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #1a2233;
+}
+
+.help-service__desc {
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  color: #5c6b7e;
+}
+
+.help-service__time {
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: #8c99a8;
+}
+
+.help-service__btn {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 16rpx 26rpx;
+  background: #f54a1c;
+  color: #ffffff;
+  border-radius: 999rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.help-service__btn-text {
+  line-height: 1;
+}

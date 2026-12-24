@@ -30,11 +30,23 @@ Component({
       type: Number,
       value: 0,
     },
+    selectedPoints: {
+      type: Number,
+      value: 0,
+    },
     bottomHeight: {
       type: Number,
       value: 100,
     },
     fixed: Boolean,
+    managing: {
+      type: Boolean,
+      value: false,
+    },
+    manageCount: {
+      type: Number,
+      value: 0,
+    },
   },
   data: {
     isDisabled: false,
@@ -54,6 +66,11 @@ Component({
     handleToSettle() {
       if (this.data.isDisabled) return;
       this.triggerEvent('handleToSettle');
+    },
+
+    handleDeleteSelected() {
+      if (!this.data.manageCount) return;
+      this.triggerEvent('handleDeleteSelected');
     },
   },
 });

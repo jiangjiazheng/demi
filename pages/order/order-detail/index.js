@@ -1,9 +1,11 @@
 import { getCustomerServicePhone } from '../../../services/usercenter/customerService';
+import { dataSource } from '../../../config/data-source';
 import { config } from '../../../config/index';
 import { request } from '../../../services/_utils/request';
 import { formatTime } from '../../../utils/util';
 import { OrderStatus, LogisticsIconMap } from '../config';
 import { fetchOrderDetail } from '../../../services/order/orderDetail';
+import { groupOrderGoodsByStore } from '../store-groups';
 import Toast from 'tdesign-miniprogram/toast/index';
 import { getAddressPromise } from '../../../services/address/list';
 
@@ -49,13 +51,16 @@ Page({
   // 页面初始化，会展示pageLoading
   init() {
     this.setData({ pageLoading: true });
-    this.getDetail()
-      .then(() => {
-        this.setData({ pageLoading: false });
-      })
-      .catch((e) => {
-        console.error(e);
-      });
+    return this.loadDetail().finally(() => this.setData({ pageLoading: false }));
+  },
+
+  async loadDetail() {
+    try {
+      await this.getDetail();
+      this.setData({ detailError: '' });
+    } catch (error) {
+      this.setData({ detailError: error.message || '订单加载失败' });
+    }
   },
 
   // 页面刷新，展示下拉刷新
@@ -72,15 +77,7 @@ Page({
   // 页面刷新，展示下拉刷新
   onPullDownRefresh_() {
     this.setData({ pullDownRefreshing: true }, () => {
-      this.getDetail()
-        .then(() => {
-          this.setData({ pullDownRefreshing: false });
-        })
-        .catch(() => {
-          this.setData({
-            pullDownRefreshing: false,
-          });
-        });
+      this.loadDetail().finally(() => this.setData({ pullDownRefreshing: false }));
     });
   },
 
@@ -90,31 +87,42 @@ Page({
     };
     return fetchOrderDetail(params).then((res) => {
       const order = res.data;
+      const goodsList = (order.orderItemVOs || []).map((goods, index) =>
+        Object.assign({}, goods, {
+          id: goods.id ?? goods.skuId,
+          originalIndex: index,
+          thumb: goods.goodsPictureUrl,
+          title: goods.goodsName,
+          skuId: goods.skuId,
+          spuId: goods.spuId,
+          storeId: goods.storeId,
+          storeName: goods.storeName,
+          specs: (goods.specifications || []).map((s) => s.specValue),
+          price: goods.tagPrice ? goods.tagPrice : goods.actualPrice, // 商品销售单价, 优先取限时活动价
+          num: goods.buyQuantity,
+          titlePrefixTags: goods.tagText ? [{ text: goods.tagText }] : [],
+          buttons: goods.buttonVOs || [],
+        }),
+      );
+      const { isMultiStore, storeGroups, headerStoreName } = groupOrderGoodsByStore(
+        goodsList,
+        order.storeId,
+        order.storeName,
+      );
       const _order = {
         id: order.orderId,
         orderNo: order.orderNo,
         parentOrderNo: order.parentOrderNo,
         storeId: order.storeId,
-        storeName: order.storeName,
+        storeName: headerStoreName,
+        isMultiStore,
+        storeGroups,
         status: order.orderStatus,
         statusDesc: order.orderStatusName,
         amount: order.paymentAmount,
         totalAmount: order.goodsAmountApp,
         logisticsNo: order.logisticsVO.logisticsNo,
-        goodsList: (order.orderItemVOs || []).map((goods) =>
-          Object.assign({}, goods, {
-            id: goods.id,
-            thumb: goods.goodsPictureUrl,
-            title: goods.goodsName,
-            skuId: goods.skuId,
-            spuId: goods.spuId,
-            specs: (goods.specifications || []).map((s) => s.specValue),
-            price: goods.tagPrice ? goods.tagPrice : goods.actualPrice, // 商品销售单价, 优先取限时活动价
-            num: goods.buyQuantity,
-            titlePrefixTags: goods.tagText ? [{ text: goods.tagText }] : [],
-            buttons: goods.buttonVOs || [],
-          }),
-        ),
+        goodsList,
         buttons: order.buttonVOs || [],
         createTime: order.createTime,
         receiverAddress: this.composeAddress(order),
@@ -126,11 +134,13 @@ Page({
         formatCreateTime: formatTime(parseFloat(`${order.createTime}`), 'YYYY-MM-DD HH:mm'), // 格式化订单创建时间
         countDownTime: this.computeCountDownTime(order),
         addressEditable:
+          (config.useMock || dataSource.mode !== 'cloud') &&
           [OrderStatus.PENDING_PAYMENT, OrderStatus.PENDING_DELIVERY].includes(order.orderStatus) &&
           order.orderSubStatus !== -1, // 订单正在取消审核时不允许修改地址（但是返回的状态码与待发货一致）
-        isPaid: !!order.paymentVO.paySuccessTime,
+        isPaid: order.paymentMethod === 'offline' ? Number(order.payStatus) === 2 : !!order.paymentVO.paySuccessTime,
         invoiceStatus: this.datermineInvoiceStatus(order),
         invoiceDesc: order.invoiceDesc,
+        showInvoice: config.useMock || dataSource.mode !== 'cloud' || order.invoiceVO?.invoiceType === 5,
         invoiceType: order.invoiceVO?.invoiceType === 5 ? '电子普通发票' : '不开发票', //是否开票 0-不开 5-电子发票
         logisticsNodes: this.flattenNodes(order.trajectoryVos || []),
       });

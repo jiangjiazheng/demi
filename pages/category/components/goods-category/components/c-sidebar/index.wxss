@@ -1,5 +1,5 @@
 .c-sidebar {
-  width: 176rpx;
+  width: 200rpx;
   height: 100vh;
 }
 .c-sidebar::-webkit-scrollbar {

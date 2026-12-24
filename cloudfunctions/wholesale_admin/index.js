@@ -18,8 +18,13 @@ exports.main = async (event) => {
     database ??= cloudbase.init({ env: TCB_ENV, accessKey: CLOUDBASE_APIKEY }).database();
     stage = 'database_request';
     return await handleRequest(database, uid, event);
-  } catch {
-    console.error('wholesale_admin request failed', { stage });
+  } catch (error) {
+    console.error('wholesale_admin request failed', {
+      stage,
+      action: event?.action,
+      errorCode: error?.code,
+      errorMessage: typeof error?.message === 'string' ? error.message.slice(0, 200) : undefined,
+    });
     return { code: 'UNAVAILABLE', message: '管理服务暂不可用，请稍后重试' };
   }
 };

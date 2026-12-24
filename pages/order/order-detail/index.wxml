@@ -4,8 +4,10 @@
   bindrefresh="onPullDownRefresh_"
   t-class-indicator="t-class-indicator"
 >
+  <view wx:if="{{pageLoading}}" />
+  <button wx:elif="{{detailError}}" bindtap="init">{{detailError}}，点击重试</button>
   <!-- 页面内容 -->
-  <view class="order-detail">
+  <view wx:elif="{{order.orderNo}}" class="order-detail">
     <view class="header">
       <view class="order-detail__header">
         <view class="title">{{_order.statusDesc}}</view>
@@ -59,24 +61,52 @@
     </view>
     <!-- 店铺及商品 -->
     <order-card order="{{_order}}" use-top-right-slot>
-      <order-goods-card
-        wx:for="{{_order.goodsList}}"
-        wx:key="id"
-        wx:for-item="goods"
-        wx:for-index="gIndex"
-        goods="{{goods}}"
-        no-top-line="{{gIndex === 0}}"
-        bindtap="onGoodsCardTap"
-        data-index="{{gIndex}}"
-      >
-        <order-button-bar
-          slot="append-card"
-          class="goods-button-bar"
-          order="{{_order}}"
-          bindrefresh="onRefresh"
-          goodsIndex="{{gIndex}}"
-        />
-      </order-goods-card>
+      <block wx:if="{{_order.isMultiStore}}">
+        <block wx:for="{{_order.storeGroups}}" wx:for-item="group" wx:key="storeId">
+          <view class="order-store-group-header">
+            <t-icon prefix="wr" name="store" size="32rpx" color="#333333" class="order-store-group-icon" />
+            <text class="order-store-group-name">{{group.storeName}}</text>
+          </view>
+          <order-goods-card
+            wx:for="{{group.goodsList}}"
+            wx:key="id"
+            wx:for-item="goods"
+            wx:for-index="gIndex"
+            goods="{{goods}}"
+            no-top-line="{{gIndex === 0}}"
+            bindtap="onGoodsCardTap"
+            data-index="{{goods.originalIndex}}"
+          >
+            <order-button-bar
+              slot="append-card"
+              class="goods-button-bar"
+              order="{{_order}}"
+              bindrefresh="onRefresh"
+              goodsIndex="{{goods.originalIndex}}"
+            />
+          </order-goods-card>
+        </block>
+      </block>
+      <block wx:else>
+        <order-goods-card
+          wx:for="{{_order.goodsList}}"
+          wx:key="id"
+          wx:for-item="goods"
+          wx:for-index="gIndex"
+          goods="{{goods}}"
+          no-top-line="{{gIndex === 0}}"
+          bindtap="onGoodsCardTap"
+          data-index="{{gIndex}}"
+        >
+          <order-button-bar
+            slot="append-card"
+            class="goods-button-bar"
+            order="{{_order}}"
+            bindrefresh="onRefresh"
+            goodsIndex="{{gIndex}}"
+          />
+        </order-goods-card>
+      </block>
       <view class="pay-detail">
         <view class="pay-item">
           <text>商品总额</text>
@@ -89,9 +119,13 @@
               +
               <price fill decimalSmaller price="{{order.freightFee}}" />
             </block>
-            <text wx:else>免运费</text>
+            <block wx:else>
+              <text class="primary" style="margin-right: 12rpx; font-weight: 500;">{{order.freightLabel || '免运费'}}</text>
+              <price fill decimalSmaller price="{{0}}" />
+            </block>
           </view>
         </view>
+        <!-- 暂先隐藏活动优惠与优惠券
         <view class="pay-item">
           <text>活动优惠</text>
           <view class="pay-item__right primary font-bold">
@@ -107,8 +141,20 @@
               <price fill decimalSmaller price="{{order.couponAmount}}" />
             </block>
             <text wx:else>无可用</text>
-            <!-- <t-icon name="chevron-right" size="32rpx" color="#BBBBBB" /> -->
+            <t-icon name="chevron-right" size="32rpx" color="#BBBBBB" />
           </view>
+        </view>
+        -->
+        <view class="pay-item" wx:if="{{order.returnedAmount > 0}}">
+          <text>累计退货金额</text>
+          <price fill decimalSmaller wr-class="pay-item__right font-bold" price="{{order.returnedAmount}}" />
+        </view>
+        <view class="pay-item" wx:if="{{order.pointsGrantedAmount > 0 || order.plannedPoints > 0 || order.pointsClawedBackAmount > 0}}">
+          <text>订单积分</text>
+          <text class="pay-item__right font-bold">
+            <block wx:if="{{order.pointsGrantedAt}}">已发放 {{order.pointsGrantedAmount || 0}} 分<block wx:if="{{order.pointsClawedBackAmount > 0}}">（退货已扣回 {{order.pointsClawedBackAmount}} 分）</block></block>
+            <block wx:else>预计 {{order.plannedPoints || 0}} 分（完成后发放）</block>
+          </text>
         </view>
         <view class="pay-item">
           <text>{{isPaid ? '实付' : '应付'}}</text>
@@ -116,7 +162,7 @@
             fill
             decimalSmaller
             wr-class="pay-item__right font-bold primary max-size"
-            price="{{order.paymentAmount || '0'}}"
+            price="{{(isPaid && order.paidAmount != null ? order.paidAmount : order.paymentAmount) || '0'}}"
           />
         </view>
       </view>
@@ -126,9 +172,9 @@
         <text>付款方式</text>
         <text class="pay-item__right">交货后线下付款</text>
       </view>
-      <view class="pay-item">
+      <view class="pay-item order-number-row">
         <text>订单编号</text>
-        <view class="pay-item__right" bindtap="onOrderNumCopy">
+        <view class="pay-item__right order-number-value" bindtap="onOrderNumCopy">
           <text class="order-no">{{order.orderNo}}</text>
           <view class="pay-item__right__copy">复制</view>
         </view>
@@ -140,7 +186,7 @@
         </view>
       </view>
       <view class="border-bottom border-bottom-margin" />
-      <view class="pay-item">
+      <view wx:if="{{showInvoice}}" class="pay-item">
         <text>发票</text>
         <view class="pay-item__right" bindtap="onOrderInvoiceView">
           <text class="order-no normal-color">{{invoiceType}}</text>
@@ -160,7 +206,7 @@
       </view>
     </view>
   </view>
-  <view wx:if="{{_order.buttons.length > 0}}" class="bottom-bar">
+  <view wx:if="{{!pageLoading && !detailError && _order.buttons.length > 0}}" class="bottom-bar">
     <order-button-bar order="{{_order}}" bindrefresh="onRefresh" isBtnMax />
   </view>
 </t-pull-down-refresh>

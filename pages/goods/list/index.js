@@ -1,11 +1,6 @@
 import { fetchGoodsList } from '../../../services/good/fetchGoodsList';
+import { parsePriceRange } from '../../../services/good/price-filter';
 import Toast from 'tdesign-miniprogram/toast/index';
-
-const initFilters = {
-  overall: 1,
-  sorts: '',
-  layout: 0,
-};
 
 Page({
   data: {
@@ -16,114 +11,62 @@ Page({
     show: false,
     minVal: '',
     maxVal: '',
-    filter: initFilters,
     hasLoaded: false,
     loadMoreStatus: 0,
-    loading: true,
+    appliedMin: null,
+    appliedMax: null,
   },
 
   pageNum: 1,
   pageSize: 30,
-  total: 0,
 
   handleFilterChange(e) {
     const { layout, overall, sorts } = e.detail;
-    this.pageNum = 1;
-    this.setData({
-      layout,
-      sorts,
-      overall,
-      loadMoreStatus: 0,
-    });
-    this.init(true);
-  },
-
-  generalQueryData(reset = false) {
-    const { filter, keywords, minVal, maxVal } = this.data;
-    const { pageNum, pageSize } = this;
-    const { sorts, overall } = filter;
-    const params = {
-      sort: 0, // 0 综合，1 价格
-      pageNum: 1,
-      pageSize: 30,
-      keyword: keywords,
-      categoryId: this.categoryId,
-      ...(this.unclassified ? { unclassified: true } : {}),
-    };
-
-    if (sorts) {
-      params.sort = 1;
-      params.sortType = sorts === 'desc' ? 1 : 0;
-    }
-
-    if (overall) {
-      params.sort = 0;
-    } else {
-      params.sort = 1;
-    }
-    params.minPrice = minVal ? minVal * 100 : undefined;
-    params.maxPrice = maxVal ? maxVal * 100 : undefined;
-    if (reset) return params;
-    return {
-      ...params,
-      pageNum: pageNum + 1,
-      pageSize,
-    };
+    const changed = overall !== this.data.overall || sorts !== this.data.sorts;
+    this.setData({ layout, sorts, overall });
+    if (changed) this.init(true);
   },
 
   async init(reset = true) {
-    const { loadMoreStatus, goodsList = [] } = this.data;
-    const params = this.generalQueryData(reset);
-    if (loadMoreStatus !== 0) return;
+    if (!reset && this.data.loadMoreStatus !== 0) return;
+    const requestId = (this.listRequestId || 0) + 1;
+    this.listRequestId = requestId;
+    this.retryReset = reset;
+    const { overall, sorts, appliedMin, appliedMax } = this.data;
+    const pageNum = reset ? 1 : this.pageNum + 1;
     this.setData({
       loadMoreStatus: 1,
-      loading: true,
+      ...(reset ? { goodsList: [], hasLoaded: false } : {}),
     });
     try {
-      const result = await fetchGoodsList(params);
-      const code = 'Success';
-      const data = result;
-      if (code.toUpperCase() === 'SUCCESS') {
-        const { spuList, totalCount = 0 } = data;
-        if (totalCount === 0 && reset) {
-          this.total = totalCount;
-          this.setData({
-            emptyInfo: {
-              tip: '抱歉，未找到相关商品',
-            },
-            hasLoaded: true,
-            loadMoreStatus: 0,
-            loading: false,
-            goodsList: [],
-          });
-          return;
-        }
-
-        const _goodsList = reset ? spuList : goodsList.concat(spuList);
-        const _loadMoreStatus = _goodsList.length === totalCount ? 2 : 0;
-        this.pageNum = params.pageNum || 1;
-        this.total = totalCount;
-        this.setData({
-          goodsList: _goodsList,
-          loadMoreStatus: _loadMoreStatus,
-        });
-      } else {
-        this.setData({
-          loading: false,
-        });
-        wx.showToast({
-          title: '查询失败，请稍候重试',
-        });
-      }
-    } catch (error) {
-      this.setData({
-        loading: false,
+      const { spuList, totalCount } = await fetchGoodsList({
+        sort: overall ? 0 : 1,
+        sortType: sorts === 'desc' ? 1 : 0,
+        pageNum,
+        pageSize: this.pageSize,
+        categoryId: this.categoryId,
+        ...(this.unclassified ? { unclassified: true } : {}),
+        minPrice: appliedMin ?? undefined,
+        maxPrice: appliedMax ?? undefined,
       });
+      if (requestId !== this.listRequestId) return;
+      const goodsList = reset ? spuList : this.data.goodsList.concat(spuList);
+      this.pageNum = pageNum;
+      this.setData({
+        goodsList,
+        loadMoreStatus: !spuList.length || goodsList.length >= totalCount ? 2 : 0,
+        hasLoaded: true,
+      });
+    } catch (error) {
+      if (requestId !== this.listRequestId) return;
+      this.setData({ loadMoreStatus: 3 });
+      wx.showToast({ title: error.message || '商品加载失败', icon: 'none' });
     }
-    this.setData({
-      hasLoaded: true,
-      loading: false,
-    });
+  },
+
+  onRetry() {
+    this.setData({ loadMoreStatus: 0 });
+    this.init(this.retryReset);
   },
 
   onLoad({ categoryId, unclassified } = {}) {
@@ -134,14 +77,6 @@ Page({
   },
 
   onReachBottom() {
-    const { goodsList } = this.data;
-    const { total = 0 } = this;
-    if (goodsList.length === total) {
-      this.setData({
-        loadMoreStatus: 2,
-      });
-      return;
-    }
     this.init(false);
   },
 
@@ -169,6 +104,8 @@ Page({
   showFilterPopup() {
     this.setData({
       show: true,
+      minVal: this.data.appliedMin === null ? '' : String(this.data.appliedMin / 100),
+      maxVal: this.data.appliedMax === null ? '' : String(this.data.appliedMax / 100),
     });
   },
 
@@ -194,35 +131,12 @@ Page({
 
   confirm() {
     const { minVal, maxVal } = this.data;
-    let message = '';
-    if (minVal && !maxVal) {
-      message = `价格最小是${minVal}`;
-    } else if (!minVal && maxVal) {
-      message = `价格范围是0-${minVal}`;
-    } else if (minVal && maxVal && minVal <= maxVal) {
-      message = `价格范围${minVal}-${this.data.maxVal}`;
-    } else {
-      message = '请输入正确范围';
+    const range = parsePriceRange(minVal, maxVal);
+    if (!range) {
+      Toast({ context: this, selector: '#t-toast', message: '请输入正确的价格范围' });
+      return;
     }
-    if (message) {
-      Toast({
-        context: this,
-        selector: '#t-toast',
-        message,
-      });
-    }
-    this.pageNum = 1;
-    this.setData(
-      {
-        show: false,
-        minVal: '',
-        goodsList: [],
-        loadMoreStatus: 0,
-        maxVal: '',
-      },
-      () => {
-        this.init();
-      },
-    );
+    this.setData({ show: false, appliedMin: range.min, appliedMax: range.max });
+    this.init(true);
   },
 });

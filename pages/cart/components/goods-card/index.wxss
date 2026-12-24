@@ -258,3 +258,42 @@
   text-align: center;
   color: #fa4126;
 }
+
+.wr-goods-card.horizontal-wrap .wr-goods-card__pricing-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  row-gap: 8rpx;
+  column-gap: 12rpx;
+  margin-top: 12rpx;
+}
+
+.wr-goods-card.horizontal-wrap .wr-goods-card__short_content {
+  margin-top: 0;
+  flex-wrap: wrap;
+}
+
+.cart-line-price {
+  display: flex;
+  align-items: baseline;
+  column-gap: 8rpx;
+  font-size: 32rpx;
+  line-height: 40rpx;
+}
+
+.cart-subtotal-label, .cart-unit-price {
+  font-weight: 400;
+}
+
+.cart-subtotal-label {
+  font-size: 20rpx;
+  color: #666;
+}
+
+.cart-unit-price {
+  color: #666;
+  font-size: 22rpx;
+  line-height: 1.4;
+  white-space: nowrap;
+}

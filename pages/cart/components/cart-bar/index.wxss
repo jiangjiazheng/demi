@@ -15,17 +15,21 @@
 }
 .cart-bar--fixed {
   position: fixed;
-  left: 0;
-  right: 0;
+  left: 24rpx;
+  right: 24rpx;
   z-index: 99;
   bottom: calc(100rpx + env(safe-area-inset-bottom));
 }
 
 .cart-bar {
-  height: 112rpx;
-  background-color: #fff;
-  border-top: 1rpx solid #e5e5e5;
-  padding: 16rpx 32rpx;
+  height: 104rpx;
+  border-radius: 28rpx;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1rpx solid rgba(255, 255, 255, 0.96);
+  box-shadow: 0 8rpx 28rpx rgba(19, 78, 122, 0.1);
+  padding: 12rpx 24rpx;
   box-sizing: border-box;
   font-size: 24rpx;
   line-height: 36rpx;
@@ -37,17 +41,18 @@
 }
 
 .cart-bar .cart-bar__total {
-  margin-left: 24rpx;
+  margin-left: 18rpx;
 }
 
 .cart-bar .account-btn {
   width: 192rpx;
-  height: 80rpx;
-  border-radius: 40rpx;
-  background-color: #fa4126;
+  height: 76rpx;
+  border-radius: 38rpx;
+  background: linear-gradient(135deg, #ff6638 0%, #f54a1c 100%);
+  box-shadow: 0 6rpx 16rpx rgba(245, 74, 28, 0.28);
   font-size: 28rpx;
   font-weight: bold;
-  line-height: 80rpx;
+  line-height: 76rpx;
   color: #ffffff;
   text-align: center;
 }
@@ -71,8 +76,14 @@
 }
 
 .cart-bar__total .cart-bar__total--price {
-  color: #fa4126;
+  color: #f54a1c;
   font-weight: bold;
+}
+
+.cart-bar__points {
+  font-size: 20rpx;
+  color: #c8431b;
+  line-height: 28rpx;
 }
 
 .text-padding-right {

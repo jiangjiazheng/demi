@@ -1,5 +1,6 @@
 const { createHash } = require('node:crypto');
 const { first } = require('./catalog');
+const { grantOrderPoints } = require('./points');
 
 const methods = new Set(['cash', 'transfer', 'other']);
 const invalid = message => ({ code: 'INVALID_REQUEST', message });
@@ -39,12 +40,15 @@ async function receiveOffline(transaction, order, row, event, uid) {
 
   const remaining = unpaidAmount - amount;
   const now = Date.now();
+  const pointsPatch = remaining === 0
+    ? await grantOrderPoints(transaction, row, { operatorUid: uid, now })
+    : {};
   await receipt.set({ orderNo, requestId, amount, method, note: note.trim(), operatorUid: uid, receivedAt: now });
   await order.update({
     paidAmount: paidAmount + amount,
     unpaidAmount: remaining,
     payStatus: remaining ? 1 : 2,
-    ...(remaining ? {} : { orderStatus: 50, orderStatusName: '交易完成', merchantCompletedAt: now }),
+    ...(remaining ? {} : { orderStatus: 50, orderStatusName: '交易完成', merchantCompletedAt: now, ...pointsPatch }),
   });
   return { code: 'OK', data: { receiptId: id } };
 }

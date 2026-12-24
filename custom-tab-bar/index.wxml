@@ -1,18 +1,25 @@
-<t-tab-bar
- value="{{active}}"
- bindchange="onChange"
- split="{{false}}"
->
-	<t-tab-bar-item
-	 wx:for="{{list}}"
-	 wx:for-item="item"
-	 wx:for-index="index"
-	 wx:key="index"
-	>
-		<view class="custom-tab-bar-wrapper">
-			<t-icon prefix="wr" name="{{item.icon}}" size="48rpx" />
-			<view class="text">{{ item.text }}</view>
-		</view>
-	</t-tab-bar-item>
-</t-tab-bar>
-
+<view class="liquid-tab-bar">
+  <view class="liquid-tab-track">
+    <view
+      class="liquid-indicator {{animateIndicator ? 'is-animated' : ''}}"
+      style="width: {{100 / list.length}}%; transform: translate3d({{indicatorIndex * 100}}%, 0, 0);"
+    >
+      <view class="liquid-indicator__glass"></view>
+    </view>
+    <view
+      wx:for="{{list}}"
+      wx:for-item="item"
+      wx:for-index="index"
+      wx:key="index"
+      class="liquid-tab-item {{active === index ? 'is-active' : ''}}"
+      bindtap="onChange"
+      data-index="{{index}}"
+    >
+      <view class="tab-icon-wrap">
+        <t-icon name="{{active === index ? item.activeIcon : item.icon}}" size="40rpx" color="{{active === index ? '#134E7A' : '#5A6B7C'}}" />
+        <view wx:if="{{item.showCartBadge && cartCount > 0}}" class="tab-cart-badge">{{cartCount > 99 ? '99+' : cartCount}}</view>
+      </view>
+      <view class="text">{{item.text}}</view>
+    </view>
+  </view>
+</view>

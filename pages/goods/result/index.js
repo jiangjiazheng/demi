@@ -1,6 +1,7 @@
 /* eslint-disable no-param-reassign */
 import { getSearchResult } from '../../../services/good/fetchSearchResult';
 import { recordSearchHistory } from '../../../services/good/fetchSearchHistory';
+import { parsePriceRange } from '../../../services/good/price-filter';
 import Toast from 'tdesign-miniprogram/toast/index';
 
 const initFilters = {
@@ -16,6 +17,8 @@ Page({
     show: false,
     minVal: '',
     maxVal: '',
+    appliedMin: null,
+    appliedMax: null,
     minSalePriceFocus: false,
     maxSalePriceFocus: false,
     filter: initFilters,
@@ -41,7 +44,7 @@ Page({
   },
 
   generalQueryData(reset = false) {
-    const { filter, keywords, minVal, maxVal } = this.data;
+    const { filter, keywords, appliedMin, appliedMax } = this.data;
     const { pageNum, pageSize } = this;
     const { sorts, overall } = filter;
     const params = {
@@ -60,8 +63,8 @@ Page({
     } else {
       params.sort = 1;
     }
-    params.minPrice = minVal ? Math.round(minVal * 100) : undefined;
-    params.maxPrice = maxVal ? Math.round(maxVal * 100) : undefined;
+    params.minPrice = appliedMin ?? undefined;
+    params.maxPrice = appliedMax ?? undefined;
     if (reset) return params;
     return {
       ...params,
@@ -158,6 +161,8 @@ Page({
   showFilterPopup() {
     this.setData({
       show: true,
+      minVal: this.data.appliedMin === null ? '' : String(this.data.appliedMin / 100),
+      maxVal: this.data.appliedMax === null ? '' : String(this.data.appliedMax / 100),
     });
   },
 
@@ -183,12 +188,12 @@ Page({
 
   confirm() {
     const { minVal, maxVal } = this.data;
-    if ((minVal && !Number.isFinite(Number(minVal))) || (maxVal && !Number.isFinite(Number(maxVal))) ||
-        Number(minVal) < 0 || Number(maxVal) < 0 || (minVal && maxVal && Number(minVal) > Number(maxVal))) {
+    const range = parsePriceRange(minVal, maxVal);
+    if (!range) {
       Toast({ context: this, selector: '#t-toast', message: '请输入正确的价格范围' });
       return;
     }
-    this.setData({ show: false });
+    this.setData({ show: false, appliedMin: range.min, appliedMax: range.max });
     this.init(true);
   },
 });

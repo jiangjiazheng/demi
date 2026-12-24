@@ -19,7 +19,7 @@
         <view class="price-ipts-wrap">
           <t-input
             align="center"
-            type="number"
+            type="digit"
             t-class="price-ipt"
             placeholder="最低价"
             value="{{minVal}}"
@@ -28,7 +28,7 @@
           <view class="price-divided">-</view>
           <t-input
             align="center"
-            type="number"
+            type="digit"
             t-class="price-ipt"
             placeholder="最高价"
             value="{{maxVal}}"
@@ -38,7 +38,7 @@
       </view>
     </filter-popup>
   </filter>
-  <view class="empty-wrap" wx:if="{{goodsList.length === 0 && hasLoaded}}">
+  <view class="empty-wrap" wx:if="{{goodsList.length === 0 && hasLoaded && loadMoreStatus === 2}}">
     <t-empty t-class="empty-tips" size="240rpx" description="暂无相关商品" />
   </view>
   <view class="category-goods-list" wx:if="{{goodsList.length}}">
@@ -49,6 +49,7 @@
       bind:addcart="handleAddCart"
     />
   </view>
-  <load-more wx:if="{{goodsList.length > 0}}" status="{{loadMoreStatus}}" no-more-text="没有更多了" />
+  <load-more wx:if="{{goodsList.length || loadMoreStatus === 1 || loadMoreStatus === 3}}"
+    status="{{loadMoreStatus}}" no-more-text="没有更多了" bind:retry="onRetry" />
 </view>
 <t-toast id="t-toast" />

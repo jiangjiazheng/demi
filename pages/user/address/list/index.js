@@ -8,6 +8,8 @@ import { getAddressPromise } from '../../../../services/address/edit';
 Page({
   data: {
     addressList: [],
+    addressLoading: true,
+    addressLoadError: false,
     deleteID: '',
     showDeleteConfirm: false,
     isOrderSure: false,
@@ -38,6 +40,7 @@ Page({
   },
   getAddressList() {
     const { id } = this.data;
+    this.setData({ addressLoading: true, addressLoadError: false });
     return fetchDeliveryAddressList().then((addressList) => {
       addressList.forEach((address) => {
         if (address.id === id) {
@@ -45,7 +48,10 @@ Page({
         }
       });
       this.setData({ addressList });
-    }).catch((error) => wx.showToast({ title: error.message || '地址加载失败', icon: 'none' }));
+    }).catch((error) => {
+      this.setData({ addressLoadError: true });
+      wx.showToast({ title: error.message || '地址加载失败', icon: 'none' });
+    }).finally(() => this.setData({ addressLoading: false }));
   },
   getWXAddressHandle() {
     wx.chooseAddress({

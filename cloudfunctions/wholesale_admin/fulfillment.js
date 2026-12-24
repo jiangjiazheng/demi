@@ -1,7 +1,141 @@
-const { groupOrderItems, releaseOrConsume } = require('./order-stock');
+const { groupOrderItems, releaseOrConsume, restockOrderItems } = require('./order-stock');
+const { grantOrderPoints, clawbackReturnPoints, plannedOrderPoints, normalizePoints } = require('./points');
 
 const invalid = message => ({ code: 'INVALID_REQUEST', message });
 const success = { code: 'OK', data: null };
+
+async function processPartialReturn(db, transaction, doc, row, event, uid, now) {
+  const status = Number(row.orderStatus);
+  const canReturn = status === 50 || (status === 40 && Boolean(row.merchantDeliveredAt));
+  if (!canReturn) {
+    return invalid('只有已交货或交易完成的订单可执行退货');
+  }
+  const requestId = typeof event.requestId === 'string' && /^[\w-]{16,100}$/.test(event.requestId)
+    ? event.requestId : `ret-${now}`;
+  const existingRecords = Array.isArray(row.returnRecords) ? row.returnRecords : [];
+  if (existingRecords.some((rec) => rec.requestId === requestId)) {
+    return success;
+  }
+  const reason = typeof event.reason === 'string' ? event.reason.trim() : '';
+  if (reason.length > 200) return invalid('退货原因最多 200 字');
+  const restock = event.restock === true;
+
+  const requestedItems = Array.isArray(event.items) ? event.items : [];
+  if (!requestedItems.length) return invalid('请选择需要退货的商品及数量');
+
+  const items = structuredClone(Array.isArray(row.orderItemVOs) ? row.orderItemVOs : []);
+  const returnLines = [];
+  const restockLines = [];
+  let returnAmount = 0;
+  let clawbackPoints = 0;
+  const seenKeys = new Set();
+
+  for (const req of requestedItems) {
+    const qty = Number(req?.quantity);
+    if (!Number.isSafeInteger(qty) || qty <= 0) return invalid('退货数量须为正整数');
+    const targetIndex = items.findIndex((item) => {
+      if (req.itemId != null && String(item.id) === String(req.itemId)) return true;
+      return req.itemId == null && String(item.skuId) === String(req.skuId) &&
+        (req.spuId == null || String(item.spuId) === String(req.spuId));
+    });
+    if (targetIndex < 0) return invalid('退货商品不在该订单中');
+    if (seenKeys.has(targetIndex)) return invalid('退货商品存在重复行');
+    seenKeys.add(targetIndex);
+
+    const item = items[targetIndex];
+    const bought = Math.max(0, Math.floor(Number(item.buyQuantity) || 0));
+    const prevReturned = Math.max(0, Math.floor(Number(item.returnedQuantity) || 0));
+    const remaining = bought - prevReturned;
+    if (qty > remaining) return invalid(`商品「${item.goodsName || item.skuId}」可退数量不足（剩余 ${remaining}）`);
+
+    item.returnedQuantity = prevReturned + qty;
+    const unitPrice = Math.max(0, Number(item.actualPrice) || 0);
+    const unitPoints = normalizePoints(item.unitPoints);
+    const lineAmount = unitPrice * qty;
+    const linePoints = unitPoints * qty;
+    returnAmount += lineAmount;
+    clawbackPoints += linePoints;
+    returnLines.push({
+      itemId: String(item.id ?? item.skuId),
+      spuId: String(item.spuId ?? ''),
+      skuId: String(item.skuId ?? ''),
+      goodsName: item.goodsName || '',
+      quantity: qty,
+      actualPrice: unitPrice,
+      unitPoints,
+      returnAmount: lineAmount,
+      clawbackPoints: linePoints,
+    });
+    if (restock && item.goodsDocumentId) {
+      restockLines.push({
+        goodsDocumentId: item.goodsDocumentId,
+        skuId: String(item.skuId),
+        buyQuantity: qty,
+      });
+    }
+  }
+
+  if (restock && restockLines.length) {
+    if (!(await restockOrderItems(db, transaction, restockLines))) {
+      return invalid('商品库存回补失败，请核对商品规格后重试');
+    }
+  }
+
+  let actualClawback = 0;
+  if (row.pointsGrantedAt) {
+    const prevGranted = Math.max(0, Math.floor(Number(row.pointsGrantedAmount) || 0));
+    const prevClawed = Math.max(0, Math.floor(Number(row.pointsClawedBackAmount) || 0));
+    const maxClawback = Math.max(0, prevGranted - prevClawed);
+    const toDeduct = Math.min(clawbackPoints, maxClawback);
+    if (toDeduct > 0) {
+      const res = await clawbackReturnPoints(transaction, row, {
+        returnId: requestId,
+        amount: toDeduct,
+        operatorUid: uid,
+        now,
+        reason,
+      });
+      actualClawback = res.clawedBack || 0;
+    }
+  }
+
+  const allReturned = items.length > 0 && items.every((item) =>
+    Math.max(0, Math.floor(Number(item.returnedQuantity) || 0)) >= Math.max(0, Math.floor(Number(item.buyQuantity) || 0)));
+  const nextReturnedAmount = (Number(row.returnedAmount) || 0) + returnAmount;
+  const nextClawedBackAmount = (Number(row.pointsClawedBackAmount) || 0) + actualClawback;
+  const nextPlannedPoints = plannedOrderPoints({ ...row, orderItemVOs: items });
+  const record = {
+    requestId,
+    returnedAt: now,
+    operatorUid: String(uid || ''),
+    reason,
+    restock,
+    returnAmount,
+    clawbackPoints: actualClawback,
+    items: returnLines,
+  };
+
+  await doc.update({
+    orderItemVOs: db.command.set(items),
+    returnedAmount: nextReturnedAmount,
+    plannedPoints: nextPlannedPoints,
+    pointsClawedBackAmount: nextClawedBackAmount,
+    ...(actualClawback > 0 ? { pointsClawedBackAt: now } : {}),
+    returnRecords: db.command.set([...existingRecords, record]),
+    ...(allReturned
+      ? { orderStatus: 90, orderStatusName: '已退货', merchantReturnedAt: now, merchantReturnedBy: uid }
+      : { orderStatusName: '部分退货', merchantPartialReturnedAt: now }),
+  });
+
+  return {
+    code: 'OK',
+    data: {
+      returnedAmount: nextReturnedAmount,
+      clawbackPoints: actualClawback,
+      allReturned,
+    },
+  };
+}
 
 async function fulfill(db, transaction, doc, row, event, uid) {
   if (row.archivedByMerchant || row.paymentMethod !== 'offline' || !groupOrderItems(row.orderItemVOs)) {
@@ -9,6 +143,9 @@ async function fulfill(db, transaction, doc, row, event, uid) {
   }
   const status = Number(row.orderStatus);
   const now = Date.now();
+  if (event.action === 'orders.return') {
+    return processPartialReturn(db, transaction, doc, row, event, uid, now);
+  }
   const pending = row.cancelRequest?.status === 'pending';
   if (pending && ['orders.prepare', 'orders.dispatch'].includes(event.action)) {
     return invalid('请先处理客户的取消申请');
@@ -34,6 +171,22 @@ async function fulfill(db, transaction, doc, row, event, uid) {
     const patch = { merchantPreparedAt: now, orderStatusName: '已配货·待发货' };
     await doc.update({ ...patch, merchantPreparedBy: uid });
     return { code: 'OK', data: { order: { ...patch, orderNo: row.orderNo, orderStatus: row.orderStatus } } };
+  } else if (event.action === 'orders.complete') {
+    if (status === 50 && row.merchantCompletedAt) return success;
+    if (status !== 40 || !row.merchantDeliveredAt) return invalid('请先确认交货后再完成订单');
+    const paymentAmount = Number(row.paymentAmount ?? row.totalAmount ?? 0);
+    if (!Number.isSafeInteger(paymentAmount) || paymentAmount < 0) return invalid('订单金额异常，无法完成');
+    const pointsPatch = await grantOrderPoints(transaction, row, { operatorUid: uid, now });
+    await doc.update({
+      orderStatus: 50,
+      orderStatusName: '交易完成',
+      payStatus: 2,
+      paidAmount: paymentAmount,
+      unpaidAmount: 0,
+      merchantCompletedAt: now,
+      merchantCompletedBy: uid,
+      ...pointsPatch,
+    });
   } else if (event.action === 'orders.dispatch') {
     if (row.merchantDispatchedAt) return success;
     if (status !== 10 || !row.merchantPreparedAt) return invalid('请先完成配货');
@@ -54,8 +207,11 @@ async function fulfill(db, transaction, doc, row, event, uid) {
       return invalid('库存锁定记录异常，请核对后再操作');
     }
     const zeroDue = row.paymentAmount === 0 && row.paidAmount === 0 && row.unpaidAmount === 0;
+    const pointsPatch = !cancel && zeroDue
+      ? await grantOrderPoints(transaction, row, { operatorUid: uid, now })
+      : {};
     const delivered = zeroDue
-      ? { orderStatus: 50, orderStatusName: '交易完成', payStatus: 2, merchantCompletedAt: now }
+      ? { orderStatus: 50, orderStatusName: '交易完成', payStatus: 2, merchantCompletedAt: now, ...pointsPatch }
       : { orderStatusName: '已交货·待结算' };
     await doc.update(cancel
       ? { orderStatus: 80, orderStatusName: '已取消', merchantCancelledAt: now, merchantCancelledBy: uid, merchantCancelReason: pending ? row.cancelRequest.reason : event.reason.trim(),

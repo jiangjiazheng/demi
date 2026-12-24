@@ -99,6 +99,33 @@ wr-order-goods-card:not(:first-child) .wr-goods-card {
   color: #333333 !important;
 }
 
+.order-store-group-header {
+  display: flex;
+  align-items: center;
+  padding: 16rpx 0 6rpx;
+  font-size: 24rpx;
+  font-weight: 500;
+  color: #333333;
+  border-top: 1rpx solid #f0f0f0;
+  margin-top: 10rpx;
+}
+
+.order-store-group-header:first-child {
+  border-top: none;
+  margin-top: 0;
+  padding-top: 0;
+}
+
+.order-store-group-icon {
+  margin-right: 8rpx;
+}
+
+.order-store-group-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .tab-bar .t-tabs-track {
   background: #333333 !important;
 }

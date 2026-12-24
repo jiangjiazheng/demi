@@ -5,6 +5,7 @@ import { fetchSettleDetail } from '../../../services/order/orderConfirm';
 import { commitPay, wechatPayOrder } from './pay';
 import { getAddressPromise } from '../../../services/address/list';
 
+const isCloudCheckout = !config.useMock && dataSource.mode === 'cloud';
 const stripeImg = `https://tdesign.gtimg.com/miniprogram/template/retail/order/stripe.png`;
 
 Page({
@@ -12,6 +13,7 @@ Page({
     placeholder: '备注信息',
     stripeImg,
     loading: false,
+    quoteStatus: '',
     settleDetailData: {
       storeGoodsList: [], //正常下单商品列表
       outOfStockGoodsList: [], //库存不足商品
@@ -65,6 +67,9 @@ Page({
       wx.removeStorageSync('invoiceData');
     }
   },
+  onUnload() {
+    this.checkoutClosed = true;
+  },
 
   init() {
     this.setData({
@@ -75,6 +80,7 @@ Page({
   },
   // 处理不同情况下跳转到结算页时需要的参数
   handleOptionsParams(options, couponList) {
+    if (this.checkoutClosed) return;
     let { goodsRequestList } = this; // 商品列表
     let { userAddressReq } = this; // 收货地址
 
@@ -87,6 +93,8 @@ Page({
       // 从购物车跳转过来时，获取传入的商品列表数据
       const goodsRequestListJson = wx.getStorageSync('order.goodsRequestList');
       goodsRequestList = JSON.parse(goodsRequestListJson);
+    } else if (isCloudCheckout && Array.isArray(options.goodsRequestList)) {
+      goodsRequestList = options.goodsRequestList;
     } else if (typeof options.goodsRequestList === 'string') {
       try {
         goodsRequestList = JSON.parse(options.goodsRequestList);
@@ -113,15 +121,34 @@ Page({
       userAddressReq,
       couponList,
     };
-    fetchSettleDetail(params).then(
+    const refresh = (this.settleRefresh || 0) + 1;
+    if (isCloudCheckout) {
+      this.settleRefresh = refresh;
+      this.settleReady = false;
+      this.userAddressReq = userAddressReq;
+      this.setData({ loading: true, quoteStatus: this.data.quoteStatus ? 'refreshing' : '' });
+    }
+    return fetchSettleDetail(params).then(
       (res) => {
+        if (this.checkoutClosed || (isCloudCheckout && this.settleRefresh !== refresh)) return;
+        if (isCloudCheckout) {
+          this.expectedLines = res.data.storeGoodsList.flatMap(({ skuDetailVos }) =>
+            skuDetailVos.map(({ spuId, skuId, quantity, settlePrice }) => ({ spuId, skuId, quantity, price: settlePrice })),
+          );
+        }
+        this.initData(res.data);
         this.setData({
           loading: false,
+          quoteStatus: this.data.quoteStatus ? 'review' : '',
+        }, () => {
+          if (!this.checkoutClosed && (!isCloudCheckout || this.settleRefresh === refresh)) this.settleReady = true;
         });
-        this.initData(res.data);
       },
       (error) => {
-        //接口异常处理
+        if (this.checkoutClosed || (isCloudCheckout && this.settleRefresh !== refresh)) return;
+        if (isCloudCheckout) this.setData({
+          settleDetailData: { storeGoodsList: [] }, orderCardList: [], quoteStatus: 'failed',
+        });
         this.handleError(error);
       },
     );
@@ -220,7 +247,7 @@ Page({
             thumb: item.image,
             title: item.goodsName,
             specs: item.skuSpecLst.map((s) => s.specValue), // 规格列表 string[]
-            price: item.tagPrice || item.settlePrice || '0', // 优先取限时活动价
+            price: isCloudCheckout ? item.settlePrice : item.tagPrice || item.settlePrice || '0',
             settlePrice: item.settlePrice,
             titlePrefixTags: item.tagText ? [{ text: item.tagText }] : [],
             num: item.quantity,
@@ -230,17 +257,25 @@ Page({
           });
         });
 
+        const previousStore = isCloudCheckout && this.data.storeInfoList.find(({ storeId }) => storeId === ele.storeId);
+        const remark = previousStore?.remark || '';
         storeInfoList.push({
           storeId: ele.storeId,
           storeName: ele.storeName,
-          remark: '',
+          remark,
         });
         submitCouponList.push({
           storeId: ele.storeId,
           couponList: ele.couponList || [],
         });
-        this.noteInfo.push('');
-        this.tempNoteInfo.push('');
+        if (isCloudCheckout) {
+          const index = storeInfoList.length - 1;
+          this.noteInfo[index] = remark;
+          this.tempNoteInfo[index] = remark;
+        } else {
+          this.noteInfo.push('');
+          this.tempNoteInfo.push('');
+        }
         orderCardList.push(orderCard);
       });
 
@@ -343,6 +378,11 @@ Page({
   submitOrder() {
     const { settleDetailData, userAddressReq, invoiceData, storeInfoList, submitCouponList } = this.data;
     const { goodsRequestList } = this;
+    if (this.checkoutClosed || this.payLock || this.submittedOrderNo) return;
+    if (isCloudCheckout && !this.settleReady) {
+      if (this.data.quoteStatus === 'failed' && !this.data.loading) this.handleOptionsParams({});
+      return;
+    }
 
     if (!userAddressReq && !settleDetailData.userAddress) {
       Toast({
@@ -355,12 +395,16 @@ Page({
 
       return;
     }
-    if (this.payLock || this.submittedOrderNo || !settleDetailData.settleType) {
+    if (!settleDetailData.settleType) {
       return;
     }
-    const isCloudOrder = !config.useMock && dataSource.mode === 'cloud';
+    const isCloudOrder = isCloudCheckout;
     if (isCloudOrder && settleDetailData.paymentMethod === 'mixed') {
       wx.showToast({ title: '请按付款方式分开下单', icon: 'none' });
+      return;
+    }
+    if (isCloudOrder && settleDetailData.paymentMethod === 'wechat') {
+      wx.showToast({ title: '商户微信支付尚未开通', icon: 'none' });
       return;
     }
     if (!this.orderRequestId) {
@@ -369,6 +413,7 @@ Page({
     this.payLock = true;
     const resSubmitCouponList = this.handleCouponList(submitCouponList);
     const params = {
+      ...(isCloudOrder ? { expectedLines: this.expectedLines } : {}),
       requestId: this.orderRequestId,
       fromCart: this.fromCart,
       userAddressReq: settleDetailData.userAddress || userAddressReq,
@@ -385,6 +430,14 @@ Page({
     commitPay(params).then(
       (res) => {
         this.payLock = false;
+        if (this.checkoutClosed) return;
+        if (isCloudOrder && res.code === 'PRICE_CHANGED') {
+          this.settleReady = false;
+          this.setData({ quoteStatus: 'refreshing' });
+          wx.showToast({ title: '商品价格需重新确认，正在刷新', icon: 'none' });
+          this.handleOptionsParams({});
+          return;
+        }
         const { data } = res;
         if (res.code === 'Success' && data?.channel === 'offline' && data.orderNo) {
           this.submittedOrderNo = data.orderNo;
@@ -393,6 +446,10 @@ Page({
             url: `/pages/order/order-detail/index?orderNo=${encodeURIComponent(data.orderNo)}`,
             fail: () => wx.redirectTo({ url: '/pages/order/order-list/index' }),
           });
+          return;
+        }
+        if (isCloudOrder) {
+          wx.showToast({ title: res.msg || '下单结果未确认，请重试', icon: 'none' });
           return;
         }
         // 提交出现 失效 不在配送范围 限购的商品 提示弹窗
@@ -417,6 +474,7 @@ Page({
       },
       (err) => {
         this.payLock = false;
+        if (this.checkoutClosed) return;
         if (isCloudOrder) {
           wx.showToast({ title: err.message || '提交订单失败，请稍后重试', icon: 'none' });
           return;

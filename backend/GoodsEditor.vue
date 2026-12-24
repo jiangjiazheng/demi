@@ -1,40 +1,203 @@
 <script setup>
-import { reactive, ref } from 'vue';
+import { computed, onDeactivated, reactive, ref } from 'vue';
+import { ElMessageBox } from 'element-plus';
+import { centsToYuan, yuanToCents } from './money.mjs';
+import { uploadProductImage } from './tosUpload.js';
+import { showError, showSuccess } from './toast';
 
-const props = defineProps({ detail: { type: Object, required: true }, busy: Boolean, searchAliasesAvailable: Boolean });
+const props = defineProps({
+  detail: { type: Object, required: true },
+  busy: Boolean,
+  call: { type: Function, required: true },
+  run: { type: Function, required: true },
+  searchAliasesAvailable: Boolean,
+});
 const emit = defineEmits(['back', 'save']);
 const initial = props.detail.value;
+const hasLegacyRole = initial.pricingRows?.some(({ role }) => role === 'largeCustomer');
 const value = reactive({
   ...initial,
+  showSoldNum: Boolean(initial.showSoldNum),
+  tierPricingMode: initial.tierPricingMode === 'per_sku' ? 'per_sku' : 'combined',
+  storeId: initial.storeId || '1',
   searchAliases: initial.searchAliases ?? '',
   images: initial.images.join('\n'),
   desc: initial.desc.join('\n'),
-  prices: initial.prices.map(({ id, price }) => ({ id, original: price, amount: price == null ? '' :
-    `${Math.trunc(price / 100)}.${String(price % 100).padStart(2, '0')}` })),
+  prices: initial.prices.map(({ id, price }) => ({ id, original: price, amount: centsToYuan(price) })),
+  skuPoints: (initial.skuPoints || initial.prices.map(({ id }) => ({ id, points: 0 }))).map(({ id, points }) => ({
+    id, points: String(points ?? 0),
+  })),
 });
-const error = ref('');
+const uniformPoints = ref('');
+function applyUniformPoints() {
+  const text = uniformPoints.value.trim();
+  if (!/^\d+$/.test(text) || Number(text) > 1000000) {
+    showError('统一积分须为 0 至 1000000 的整数');
+    return;
+  }
+  value.skuPoints.forEach((entry) => { entry.points = text; });
+  showSuccess(`已将全部规格设为每件赠送 ${text} 积分`);
+}
+const uploadingField = ref('');
+const primaryInput = ref(null);
+const imagesInput = ref(null);
+const descInput = ref(null);
+
+async function uploadToField(field, event, multiple = false) {
+  const files = Array.from(event.target.files || []);
+  event.target.value = '';
+  if (!files.length) return;
+  uploadingField.value = field;
+  try {
+    for (const file of files) {
+      const url = await uploadProductImage(props.call, file);
+      if (!multiple) {
+        value[field] = url;
+        break;
+      }
+      const existing = lines(value[field]);
+      if (existing.length >= 40) throw new Error('每组最多 40 张图片');
+      value[field] = [...existing, url].join('\n');
+    }
+    showSuccess('图片上传成功');
+  } catch (err) {
+    showError(err?.message || '图片上传失败，请稍后重试');
+  } finally {
+    uploadingField.value = '';
+  }
+}
+const skuLabelById = (id) => props.detail.skus.find((sku) => sku.id === id)?.specs || id || '—';
+const pricingRows = ref((initial.pricingRows || []).map(({ role, minimum, prices }) => {
+  const existingIds = prices.map((entry) => entry.id).filter((id) => initial.prices.some((p) => p.id === id));
+  return {
+    role,
+    minimum: String(minimum),
+    skuIds: existingIds.length ? existingIds : initial.prices.map(({ id }) => id),
+    prices: initial.prices.map(({ id }) => {
+      const price = prices.find((entry) => entry.id === id)?.price;
+      return { id, amount: centsToYuan(price) };
+    }),
+  };
+}));
+const selectedTiers = ref(new Set());
+const canRemoveSelectedTiers = computed(() => selectedTiers.value.size > 0 &&
+  (!initial.pricingRows.length || selectedTiers.value.size < pricingRows.value.length));
+onDeactivated(() => selectedTiers.value.clear());
+
+function toggleTier(tier, checked) {
+  if (checked) selectedTiers.value.add(tier);
+  else selectedTiers.value.delete(tier);
+}
+
+function removeTier(index) {
+  const [tier] = pricingRows.value.splice(index, 1);
+  selectedTiers.value.delete(tier);
+}
+
+function removeSelectedTiers() {
+  if (props.busy || uploadingField.value || !canRemoveSelectedTiers.value) return;
+  const remaining = pricingRows.value.filter(tier => !selectedTiers.value.has(tier));
+  return props.run(async () => {
+    const confirmed = await ElMessageBox.confirm(
+      `确定从草稿移除选中的 ${selectedTiers.value.size} 个价格档？保存商品后生效。`, '批量移除阶梯价',
+      { type: 'warning', confirmButtonText: '移除', cancelButtonText: '取消' },
+    ).then(() => true, () => false);
+    if (!confirmed) return;
+    pricingRows.value = remaining;
+    selectedTiers.value.clear();
+  });
+}
+const integer = (input) => /^\d+$/.test(input) ? Number(input) : NaN;
+
+function addPricingRow() {
+  const baseline = !pricingRows.value.length;
+  const isPerSku = value.tierPricingMode === 'per_sku';
+  pricingRows.value.push({
+    role: 'retail',
+    minimum: baseline ? '1' : '',
+    skuIds: !baseline && isPerSku && value.prices.length
+      ? [value.prices[0].id]
+      : value.prices.map(({ id }) => id),
+    prices: value.prices.map(({ id, amount }) => ({
+      id, amount: baseline ? amount : '',
+    })),
+  });
+}
 const lines = (input) => input.split('\n').map((line) => line.trim()).filter(Boolean);
 
 function submit() {
-  error.value = '';
-  const prices = [];
-  for (const { id, amount, original } of value.prices) {
+  const isPerSku = value.tierPricingMode === 'per_sku';
+  const rows = pricingRows.value.map(({ role, minimum, skuIds, prices }) => {
+    const selected = new Set(Array.isArray(skuIds) && skuIds.length ? skuIds : []);
+    const filled = prices
+      .filter(({ id }) => !isPerSku || selected.has(id))
+      .map(({ id, amount }) => ({ id, price: yuanToCents(amount) }));
+    return { role, minimum: integer(minimum), prices: filled };
+  });
+  if (rows.length) {
+    if (isPerSku) {
+      const seenSkuThresholds = new Set();
+      const retailBaseSkus = new Set();
+      let invalidPerSku = false;
+      for (const row of rows) {
+        if (!Number.isSafeInteger(row.minimum) || row.minimum < 1 || row.minimum > 999900 || !row.prices.length) {
+          invalidPerSku = true;
+          break;
+        }
+        for (const entry of row.prices) {
+          if (!Number.isSafeInteger(entry.price) || entry.price < 0) {
+            invalidPerSku = true;
+            break;
+          }
+          const key = JSON.stringify([row.role, entry.id, row.minimum]);
+          if (seenSkuThresholds.has(key)) {
+            invalidPerSku = true;
+            break;
+          }
+          seenSkuThresholds.add(key);
+          if (row.role === 'retail' && row.minimum === 1) retailBaseSkus.add(entry.id);
+        }
+        if (invalidPerSku) break;
+      }
+      if (invalidPerSku || retailBaseSkus.size !== value.prices.length) {
+        showError('按规格独立计算时，每个规格须有散客 1 件基础价，每档至少填 1 个规格，避免重复档位，单价须为非负金额（元，最多两位小数）');
+        return;
+      }
+    } else {
+      const keys = new Set(rows.map(({ role, minimum }) => JSON.stringify([role, minimum])));
+      if (keys.size !== rows.length || !rows.some(({ role, minimum }) => role === 'retail' && minimum === 1) ||
+          rows.some(({ minimum, prices }) => !Number.isSafeInteger(minimum) || minimum < 1 || minimum > 999900 ||
+            prices.some(({ price }) => !Number.isSafeInteger(price) || price < 0))) {
+        showError('请填写散客 1 件档，避免重复档位，并为每个规格填写有效的非负单价（元，最多两位小数）');
+        return;
+      }
+    }
+  } else if (initial.pricingRows?.length) {
+    showError('已配置商品须保留散客 1 件档');
+    return;
+  }
+  const prices = rows.length ? initial.prices : [];
+  for (const { id, amount, original } of rows.length ? [] : value.prices) {
     const normalized = amount.trim();
     if (!normalized && original === null) {
       prices.push({ id, price: null });
       continue;
     }
-    if (!/^\d+(\.\d{1,2})?$/.test(normalized)) {
-      error.value = '规格售价须为非负金额，最多两位小数';
-      return;
-    }
-    const [whole, decimal = ''] = normalized.split('.');
-    const price = Number(whole) * 100 + Number(decimal.padEnd(2, '0'));
+    const price = yuanToCents(normalized);
     if (!Number.isSafeInteger(price)) {
-      error.value = '规格售价超出支持范围';
+      showError('规格售价须为有效的非负金额，最多两位小数');
       return;
     }
     prices.push({ id, price });
+  }
+  const skuPoints = [];
+  for (const { id, points } of value.skuPoints) {
+    const text = String(points ?? '').trim() || '0';
+    if (!/^\d+$/.test(text) || Number(text) > 1000000) {
+      showError('每件赠送积分须为 0 至 1000000 的整数');
+      return;
+    }
+    skuPoints.push({ id, points: Number(text) });
   }
   emit('save', {
     ...value,
@@ -42,6 +205,8 @@ function submit() {
     images: lines(value.images),
     desc: lines(value.desc),
     prices,
+    skuPoints,
+    pricingRows: Array.isArray(initial.pricingRows) ? rows : undefined,
   });
 }
 </script>
@@ -54,7 +219,6 @@ function submit() {
       <span>{{ detail.spuId }}</span>
     </div>
     <el-card shadow="never">
-      <el-alert v-if="error" class="notice" :title="error" type="error" :closable="false" />
       <el-form label-position="top" :disabled="busy" @submit.prevent="submit">
         <div class="edit-fields">
           <el-form-item label="商品名称" class="field-wide"><el-input v-model="value.title" :maxlength="240" /></el-form-item>
@@ -75,6 +239,9 @@ function submit() {
               <el-option :value="false" label="下架" />
             </el-select>
           </el-form-item>
+          <el-form-item label="展示已售数量">
+            <el-switch v-model="value.showSoldNum" active-text="展示" inactive-text="隐藏" />
+          </el-form-item>
           <el-alert v-if="value.paymentMethod === 'wechat'" class="field-wide notice" type="warning" :closable="false"
             title="微信支付尚未接通。此付款方式可以保存到下架商品。" />
           <el-form-item label="主分类">
@@ -85,6 +252,14 @@ function submit() {
               <el-option v-for="item in detail.choices.categories" :key="item.id" :value="item.id" :label="item.name" />
             </el-select>
           </el-form-item>
+          <el-form-item label="所属店铺">
+            <el-select v-model="value.storeId" filterable>
+              <el-option v-if="value.storeId && !(detail.choices.stores || []).some(({ id }) => id === value.storeId)"
+                :value="value.storeId" :label="value.storeId + '（现有归属）'" />
+              <el-option v-for="store in (detail.choices.stores || [{ id: '1', name: '德米', enabled: true }])"
+                :key="store.id" :value="store.id" :label="store.name + (store.enabled === false ? '（已停用）' : '')" />
+            </el-select>
+          </el-form-item>
           <el-form-item label="首页栏目">
             <el-select v-model="value.homeTabKey" clearable :value-on-clear="null" placeholder="未单独指定">
               <el-option v-if="value.homeTabKey != null && !detail.choices.homeTabs.some(({ key }) => key === value.homeTabKey)"
@@ -92,11 +267,40 @@ function submit() {
               <el-option v-for="item in detail.choices.homeTabs" :key="item.key" :value="item.key" :label="item.name" />
             </el-select>
           </el-form-item>
-          <el-form-item label="主图地址" class="field-wide"><el-input v-model="value.primaryImage" /></el-form-item>
-          <el-form-item label="轮播图地址（每行一个）"><el-input v-model="value.images" type="textarea" :rows="4" /></el-form-item>
-          <el-form-item label="详情图地址（每行一个）"><el-input v-model="value.desc" type="textarea" :rows="4" /></el-form-item>
+          <el-form-item label="主图地址" class="field-wide">
+            <div class="upload-row">
+              <el-input v-model="value.primaryImage" />
+              <input ref="primaryInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden @change="(e) => uploadToField('primaryImage', e, false)" />
+              <el-button :loading="uploadingField === 'primaryImage'" :disabled="busy || Boolean(uploadingField)" @click="primaryInput?.click()">上传主图</el-button>
+            </div>
+            <img v-if="/^https:\/\//.test(value.primaryImage.trim())" :src="value.primaryImage.trim()" class="upload-preview" alt="主图预览" />
+          </el-form-item>
+          <el-form-item label="轮播图地址（每行一个）">
+            <div class="upload-stack">
+              <el-input v-model="value.images" type="textarea" :rows="4" />
+              <div>
+                <input ref="imagesInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden @change="(e) => uploadToField('images', e, true)" />
+                <el-button size="small" :loading="uploadingField === 'images'" :disabled="busy || Boolean(uploadingField)" @click="imagesInput?.click()">上传并追加轮播图</el-button>
+              </div>
+            </div>
+          </el-form-item>
+          <el-form-item label="详情图地址（每行一个）">
+            <div class="upload-stack">
+              <el-input v-model="value.desc" type="textarea" :rows="4" />
+              <div>
+                <input ref="descInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden @change="(e) => uploadToField('desc', e, true)" />
+                <el-button size="small" :loading="uploadingField === 'desc'" :disabled="busy || Boolean(uploadingField)" @click="descInput?.click()">上传并追加详情图</el-button>
+              </div>
+            </div>
+          </el-form-item>
         </div>
-        <h2>商品规格</h2>
+        <div class="pricing-section-head">
+          <h2>商品规格</h2>
+          <div class="upload-row">
+            <el-input v-model.trim="uniformPoints" inputmode="numeric" placeholder="统一积分值" style="width: 130px" />
+            <el-button size="small" :disabled="busy || !uniformPoints.trim()" @click="applyUniformPoints">一键填入全部规格</el-button>
+          </div>
+        </div>
         <el-table :data="value.prices" empty-text="暂无规格" class="notice">
           <el-table-column prop="id" label="SKU 编号" min-width="110" />
           <el-table-column label="规格" min-width="130">
@@ -105,11 +309,62 @@ function submit() {
           <el-table-column label="可售库存" width="100">
             <template #default="{ $index }">{{ detail.skus[$index]?.stock ?? '—' }}</template>
           </el-table-column>
-          <el-table-column label="售价（元）" min-width="140">
+          <el-table-column label="每件赠送积分" min-width="135">
+            <template #default="{ $index }">
+              <el-input v-model.trim="value.skuPoints[$index].points" inputmode="numeric" aria-label="每件赠送积分" />
+            </template>
+          </el-table-column>
+          <el-table-column v-if="!pricingRows.length" label="售价（元）" min-width="140">
             <template #default="{ row }"><el-input v-model="row.amount" inputmode="decimal" aria-label="规格售价（元）" /></template>
           </el-table-column>
         </el-table>
-        <el-button type="primary" native-type="submit" :loading="busy" :disabled="value.onSale && value.paymentMethod === 'wechat'">保存商品</el-button>
+        <section v-if="Array.isArray(initial.pricingRows)" class="notice">
+          <div class="pricing-section-head">
+            <h2>SKU 阶梯价</h2>
+            <el-select v-model="value.tierPricingMode" style="width: 190px" aria-label="阶梯计算方式">
+              <el-option value="combined" label="同款混批累计" />
+              <el-option value="per_sku" label="按规格独立计算" />
+            </el-select>
+          </div>
+          <p v-if="value.tierPricingMode === 'per_sku'">每个规格按自身购买数量独立匹配阶梯价（适合「散卖/包」与「整件/箱」同商品售卖）。未填单价的规格不应用该档位，每个规格须保留散客 1 件基础价。</p>
+          <p v-else>同商品已选规格合计达到起批量后，按对应档位的规格单价计价。散客 1 件档作为公开售价。</p>
+          <el-card v-for="(tier, index) in pricingRows" :key="index" shadow="never" class="notice">
+            <el-checkbox :model-value="selectedTiers.has(tier)" :aria-label="'选择价格档 ' + (index + 1)"
+              @change="toggleTier(tier, $event)" />
+            <div class="edit-fields">
+              <el-form-item label="客户定价角色">
+                <el-select v-model="tier.role">
+                  <el-option value="retail" label="散客" />
+                  <el-option v-if="hasLegacyRole" value="largeCustomer" label="旧版大客户" />
+                  <el-option v-for="role in detail.pricingRoles" :key="role.id" :value="role.id" :label="role.name" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="起批量（销售单位合计）">
+                <el-input v-model.trim="tier.minimum" inputmode="numeric" />
+              </el-form-item>
+              <el-form-item v-if="value.tierPricingMode === 'per_sku'" label="适用规格（可只选部分）" class="field-wide">
+                <el-select v-model="tier.skuIds" multiple placeholder="请选择本档位适用的规格" style="width: 100%">
+                  <el-option v-for="sku in value.prices" :key="sku.id" :value="sku.id" :label="skuLabelById(sku.id)" />
+                </el-select>
+              </el-form-item>
+            </div>
+            <el-table :data="value.tierPricingMode === 'per_sku' ? tier.prices.filter((p) => (tier.skuIds || []).includes(p.id)) : tier.prices" empty-text="请在上方勾选本档位适用的规格">
+              <el-table-column prop="id" label="SKU 编号" min-width="110" />
+              <el-table-column label="规格" min-width="130">
+                <template #default="{ row }">{{ skuLabelById(row.id) }}</template>
+              </el-table-column>
+              <el-table-column label="单价（元）" min-width="145">
+                <template #default="{ row }"><el-input v-model.trim="row.amount" inputmode="decimal" placeholder="填写此规格单价" aria-label="单价（元）" /></template>
+              </el-table-column>
+            </el-table>
+            <el-button class="notice" :disabled="initial.pricingRows.length > 0 && pricingRows.length === 1"
+              @click="removeTier(index)">移除此档</el-button>
+          </el-card>
+          <el-button :disabled="!value.prices.length || pricingRows.length >= 30" @click="addPricingRow">添加价格档</el-button>
+          <el-button type="danger" plain :disabled="Boolean(uploadingField) || !canRemoveSelectedTiers"
+            @click="removeSelectedTiers">批量移除阶梯价</el-button>
+        </section>
+        <el-button type="primary" native-type="submit" :loading="busy" :disabled="Boolean(uploadingField) || (value.onSale && value.paymentMethod === 'wechat')">保存商品</el-button>
       </el-form>
     </el-card>
   </section>

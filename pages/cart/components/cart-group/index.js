@@ -34,6 +34,10 @@ Component({
     },
     thumbWidth: { type: null },
     thumbHeight: { type: null },
+    managing: {
+      type: Boolean,
+      value: false,
+    },
   },
 
   data: {
@@ -60,10 +64,15 @@ Component({
     // 选中商品
     selectGoods(e) {
       const { goods } = e.currentTarget.dataset;
+      const current = this.data.managing ? goods.manageSelected : goods.isSelected;
       this.triggerEvent('selectgoods', {
         goods,
-        isSelected: !goods.isSelected,
+        isSelected: !current,
       });
+    },
+
+    toggleManage() {
+      this.triggerEvent('togglemanage');
     },
 
     changeQuantity(num, goods) {
@@ -72,12 +81,23 @@ Component({
         quantity: num,
       });
     },
+
+    stopStepperTap() {
+      // 拦住数量区域的 tap，保留步进器的输入和数量事件。
+    },
+
     changeStepper(e) {
       const { value } = e.detail;
       const { goods } = e.currentTarget.dataset;
-      let num = value;
-      if (value > goods.stack) {
-        num = goods.stack;
+      let num = Number(value);
+      const stock = Number(goods.stockQuantity);
+      if (stock > 0 && num > stock) {
+        num = stock;
+        Toast({
+          context: this,
+          selector: '#t-toast',
+          message: `库存不足，最多可购买${stock}件`,
+        });
       }
       this.changeQuantity(num, goods);
     },
@@ -90,7 +110,7 @@ Component({
     },
 
     overlimit(e) {
-      const text = e.detail.type === 'minus' ? '该商品数量不能减少了哦' : '同一商品最多购买999件';
+      const text = e.detail.type === 'minus' ? '该商品数量不能减少了哦' : '同一商品最多购买9999件';
       Toast({
         context: this,
         selector: '#t-toast',
@@ -108,8 +128,9 @@ Component({
     selectStore(e) {
       const { storeIndex } = e.currentTarget.dataset;
       const store = this.data.storeGoods[storeIndex];
-      const isSelected = !store.isSelected;
-      if (store.storeStockShortage && isSelected) {
+      const current = this.data.managing ? store.manageSelected : store.isSelected;
+      const isSelected = !current;
+      if (!this.data.managing && store.storeStockShortage && isSelected) {
         Toast({
           context: this,
           selector: '#t-toast',
@@ -143,6 +164,18 @@ Component({
     hideSpecsPopup() {
       this.setData({
         isShowSpecs: false,
+      });
+    },
+
+    onSwitchSku(e) {
+      const { newSkuId } = e.detail;
+      const { currentGoods } = this.data;
+      this.hideSpecsPopup();
+      if (!currentGoods?.spuId || !currentGoods?.skuId || !newSkuId) return;
+      this.triggerEvent('switchsku', {
+        spuId: currentGoods.spuId,
+        oldSkuId: currentGoods.skuId,
+        newSkuId,
       });
     },
 

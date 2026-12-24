@@ -33,6 +33,44 @@ page view {
   overflow: hidden;
 }
 
+.avatar-btn {
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  line-height: normal;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.avatar-btn::after {
+  border: none;
+}
+
+.avatar-placeholder {
+  width: 80rpx;
+  height: 80rpx;
+  border-radius: 50%;
+  background: #eaf3fa;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.phone-dialog-input {
+  width: 100%;
+  height: 80rpx;
+  line-height: 80rpx;
+  padding: 0 24rpx;
+  margin-top: 16rpx;
+  background: #f5f7fa;
+  border-radius: 12rpx;
+  font-size: 28rpx;
+  color: #1a2233;
+  box-sizing: border-box;
+  text-align: left;
+}
+
 .t-class-confirm {
   color: #fa550f !important;
 }

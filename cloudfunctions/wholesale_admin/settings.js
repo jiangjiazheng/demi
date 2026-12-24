@@ -12,6 +12,60 @@ const legacyReasonKeys = { 1: 'returnReasons', 2: 'refundReasons' };
 const reasonGroups = ['1', '2', 'default'];
 const lockedPayment = { enableOfflinePay: true, enableWechatPay: false, enableDepositPay: false };
 const depositDefaults = { depositType: 1, depositRate: 10, depositAmount: 0 };
+const shippingDefaults = {
+  mode: 'promo_free',
+  promoLabel: '开业活动免运费',
+  baseFee: 1500,
+  freeAmountThreshold: 15000,
+  freeQtyThreshold: 5,
+  freeQtySpuIds: [],
+  deliveryRegions: [],
+  outOfRegionPolicy: 'charge',
+};
+
+function shippingFields(raw) {
+  return {
+    mode: raw.mode === 'rule' ? 'rule' : shippingDefaults.mode,
+    promoLabel: typeof raw.promoLabel === 'string' && raw.promoLabel.trim() ? raw.promoLabel.trim() : shippingDefaults.promoLabel,
+    baseFee: Number.isSafeInteger(Number(raw.baseFee)) && Number(raw.baseFee) >= 0 ? Number(raw.baseFee) : shippingDefaults.baseFee,
+    freeAmountThreshold: Number.isSafeInteger(Number(raw.freeAmountThreshold)) && Number(raw.freeAmountThreshold) >= 0
+      ? Number(raw.freeAmountThreshold) : shippingDefaults.freeAmountThreshold,
+    freeQtyThreshold: Number.isSafeInteger(Number(raw.freeQtyThreshold)) && Number(raw.freeQtyThreshold) >= 0
+      ? Number(raw.freeQtyThreshold) : shippingDefaults.freeQtyThreshold,
+    freeQtySpuIds: Array.isArray(raw.freeQtySpuIds)
+      ? [...new Set(raw.freeQtySpuIds.map((id) => String(id || '').trim()).filter(Boolean))].slice(0, 100)
+      : [],
+    deliveryRegions: Array.isArray(raw.deliveryRegions)
+      ? [...new Set(raw.deliveryRegions.map((v) => String(v || '').trim().slice(0, 32)).filter(Boolean))].slice(0, 50)
+      : [],
+    outOfRegionPolicy: raw.outOfRegionPolicy === 'block' ? 'block' : 'charge',
+  };
+}
+
+function mergeShipping(value) {
+  if (!['promo_free', 'rule'].includes(value.mode)) return null;
+  if (typeof value.promoLabel !== 'string' || !value.promoLabel.trim() || value.promoLabel.trim().length > 24) return null;
+  if (!Number.isSafeInteger(value.baseFee) || value.baseFee < 0 || value.baseFee > 1000000) return null;
+  if (!Number.isSafeInteger(value.freeAmountThreshold) || value.freeAmountThreshold < 0 || value.freeAmountThreshold > 100000000) return null;
+  if (!Number.isSafeInteger(value.freeQtyThreshold) || value.freeQtyThreshold < 0 || value.freeQtyThreshold > 10000) return null;
+  if (!Array.isArray(value.freeQtySpuIds) || value.freeQtySpuIds.length > 100 ||
+      value.freeQtySpuIds.some((id) => typeof id !== 'string' || !id.trim() || id.length > 128)) return null;
+  const regions = value.deliveryRegions === undefined ? [] : value.deliveryRegions;
+  if (!Array.isArray(regions) || regions.length > 50 ||
+      regions.some((r) => typeof r !== 'string' || !r.trim() || r.trim().length > 32)) return null;
+  const policy = value.outOfRegionPolicy === undefined ? 'charge' : value.outOfRegionPolicy;
+  if (!['charge', 'block'].includes(policy)) return null;
+  return {
+    mode: value.mode,
+    promoLabel: value.promoLabel.trim(),
+    baseFee: value.baseFee,
+    freeAmountThreshold: value.freeAmountThreshold,
+    freeQtyThreshold: value.freeQtyThreshold,
+    freeQtySpuIds: [...new Set(value.freeQtySpuIds.map((id) => id.trim()))],
+    deliveryRegions: [...new Set(regions.map((r) => r.trim()))],
+    outOfRegionPolicy: policy,
+  };
+}
 
 function homeFields(raw) {
   return {
@@ -23,22 +77,40 @@ function homeFields(raw) {
 }
 
 function mergeHome(value, raw) {
-  const before = raw.tabList ?? [];
+  const before = array(raw.tabList);
   const activityImg = value.activityImg === undefined ? undefined : value.activityImg;
   if ((activityImg !== undefined && activityImg !== '' && activityImg !== raw.activityImg && !url(activityImg)) ||
-      !list(value.swiper, 20, url) || !list(value.tabList, 40, (node) =>
-        node && text(node.text, 40) && node.text.trim() && ['number', 'string'].includes(typeof node.key)) ||
-      !Array.isArray(before) || before.length !== value.tabList.length ||
-      new Set(value.tabList.map(({ key }) => key)).size !== before.length ||
-      before.some(({ key }) => !value.tabList.some((node) => node.key === key))) return null;
+      !list(value.swiper, 20, url) || !Array.isArray(value.tabList) || !value.tabList.length || value.tabList.length > 40) {
+    return null;
+  }
+  const seenKeys = new Set();
+  const nextTabList = [];
+  for (const node of value.tabList) {
+    if (!node || !text(node.text, 40) || !node.text.trim()) return null;
+    const isNew = node.key == null || node.key === '';
+    if (isNew) {
+      let key;
+      do {
+        key = 'tab_' + randomUUID().replace(/-/g, '').slice(0, 12);
+      } while (seenKeys.has(key) || before.some((entry) => entry.key === key));
+      seenKeys.add(key);
+      nextTabList.push({ key, text: node.text.trim() });
+      continue;
+    }
+    if (!['number', 'string'].includes(typeof node.key) || seenKeys.has(node.key)) return null;
+    const previous = before.find(({ key }) => key === node.key);
+    if (!previous) return null;
+    seenKeys.add(node.key);
+    nextTabList.push({ ...previous, text: node.text.trim() });
+  }
   const { defaultTabKey } = value;
   if (defaultTabKey !== undefined && defaultTabKey !== null &&
-      !before.some(tab => tab.key === defaultTabKey)) return null;
+      !nextTabList.some((tab) => tab.key === defaultTabKey)) return null;
   return {
     ...raw, swiper: value.swiper,
     ...(activityImg === undefined ? {} : { activityImg }),
     ...(defaultTabKey === undefined ? {} : { defaultTabKey }),
-    tabList: value.tabList.map((node) => ({ ...before.find(({ key }) => key === node.key), text: node.text.trim() })),
+    tabList: nextTabList,
   };
 }
 
@@ -125,6 +197,8 @@ const forms = new Map([
     merge: mergeCompanies, create: true, error: '公司代码须唯一，且只能使用字母、数字、下划线或连字符' }],
   ['payment_config', { read: paymentFields, merge: mergePayment, create: true,
     error: '请检查定金草稿金额或比例。微信支付和定金目前须保持关闭' }],
+  ['shipping', { read: shippingFields, merge: mergeShipping, create: true,
+    error: '请检查运费模式、活动文案、基础运费、免运门槛及配送地区（每条最多32字，最多50条）' }],
 ]);
 
 async function reasonBaseline(db, raw) {
@@ -183,6 +257,27 @@ async function saveSettings(db, { key, value, revision }) {
     const doc = transaction.collection(settings).doc(found.row._id);
     const current = first(await doc.get());
     if (!current || token(configValue(current)) !== token(source.raw)) return conflict();
+    if (key === 'home') {
+      const removedKeys = array(source.raw.tabList)
+        .map((tab) => tab.key)
+        .filter((oldKey) => !array(next.tabList).some((tab) => tab.key === oldKey));
+      if (removedKeys.length) {
+        const variants = [...new Set(removedKeys.flatMap((tabKey) => {
+          const str = String(tabKey);
+          return /^(0|[1-9]\d*)$/.test(str) && Number.isSafeInteger(Number(str))
+            ? [tabKey, str, Number(str)]
+            : [tabKey, str];
+        }))];
+        const { data: linked } = await transaction.collection('wholesale_goods')
+          .where({ homeTabKey: db.command.in(variants) })
+          .field({ _id: true, archivedByMerchant: true })
+          .limit(50)
+          .get();
+        if ((linked || []).some((goods) => !goods.archivedByMerchant)) {
+          return invalid('所删首页栏目下仍有商品，请先调整商品所属栏目后再移除');
+        }
+      }
+    }
     if (token(source.raw) !== token(next)) await doc.update({ value: db.command.set(next) });
     return ok(saved);
   });

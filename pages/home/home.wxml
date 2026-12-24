@@ -1,18 +1,25 @@
-<view style="text-align: center; color: #b9b9b9" wx:if="{{pageLoading}}">
-  <t-loading theme="circular" size="40rpx" text="加载中..." inherit-color />
-</view>
-<view class="home-page-header">
+<view class="home-brand-header">
+  <view class="home-brand-top">
+    <view class="home-brand-name">德米优供</view>
+    <view class="home-brand-badge">源头仓直供</view>
+  </view>
   <view class="search" bind:tap="navToSearchPage">
     <t-search
       t-class-input="t-search__input"
       t-class-input-container="t-search__input-container"
-      placeholder="搜索商品"
+      placeholder="搜洗洁精、蘸料碗、抽纸…"
       leftIcon=""
       disabled
     >
-      <t-icon slot="left-icon" prefix="wr" name="search" size="40rpx" color="#bbb" />
+      <t-icon slot="left-icon" prefix="wr" name="search" size="36rpx" color="#5C6B7E" />
     </t-search>
   </view>
+  <view class="home-trust-row">
+    <text class="home-trust-item">✓ 阶梯批发价</text>
+    <text class="home-trust-item">✓ 交货线下付款</text>
+  </view>
+</view>
+<view class="home-page-header">
   <view class="swiper-wrap">
     <t-swiper
       wx:if="{{imgSrcs.length > 0}}"
@@ -26,7 +33,7 @@
       bind:click="navToActivityDetail"
     />
   </view>
-  <view class="swiper-wrap" wx:if="{{activityImg}}">
+  <view class="swiper-wrap" wx:if="{{activityImg}}" bind:tap="navToAllGoodsSpecial">
     <image class="home-activity-image" mode="widthFix" src="{{activityImg}}" lazy-load />
   </view>
 </view>
@@ -43,7 +50,7 @@
       <t-tab-panel
         wx:for="{{tabList}}"
         wx:for-index="index"
-        wx:key="key"
+        wx:key="index"
         label="{{item.text}}"
         value="{{item.key}}"
       />

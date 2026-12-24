@@ -1,3 +1,5 @@
+import { request } from '../../services/_utils/request';
+import { dataSource } from '../../config/data-source';
 import { fetchUserCenter } from '../../services/usercenter/fetchUsercenter';
 import { getCustomerServicePhone } from '../../services/usercenter/customerService';
 import { config } from '../../config/index';
@@ -11,12 +13,13 @@ const menuData = [
       url: '',
       type: 'address',
     },
-    {
-      title: '优惠券',
-      tit: '',
-      url: '',
-      type: 'coupon',
-    },
+    // 暂先隐藏优惠券菜单入口
+    // {
+    //   title: '优惠券',
+    //   tit: '',
+    //   url: '',
+    //   type: 'coupon',
+    // },
     {
       title: '积分',
       tit: '',
@@ -81,6 +84,7 @@ const orderTagInfos = [
 
 const getDefaultData = () => ({
   showMakePhone: false,
+  canIssuePricingReference: !config.useMock && dataSource.mode === 'cloud',
   userInfo: {
     avatarUrl: '',
     nickName: '正在登录...',
@@ -89,13 +93,35 @@ const getDefaultData = () => ({
   menuData,
   orderTagInfos,
   customerServiceInfo: {},
-    customerServicePhone: config.customerServicePhone,
+  customerServicePhone: config.customerServicePhone,
   currAuthStep: 1,
   showKefu: true,
   versionNo: '',
+  pointsBalance: 0,
+  pointsLoaded: false,
 });
 
 Page({
+  async issuePricingReference() {
+    if (!this.data.canIssuePricingReference || this.requestingPricingReference) return;
+    this.requestingPricingReference = true;
+    try {
+      const { data } = await request('issuePricingReference');
+      wx.showModal({
+        title: '客户授权码',
+        content: '15 分钟内有效，仅供可信商家分配定价角色。确认后复制授权码。',
+        confirmText: '复制',
+        success: ({ confirm }) => {
+          if (confirm) wx.setClipboardData({ data: data.reference });
+        },
+      });
+    } catch (error) {
+      wx.showToast({ title: error.message || '授权码生成失败', icon: 'none' });
+    } finally {
+      this.requestingPricingReference = false;
+    }
+  },
+
   data: getDefaultData(),
 
   onLoad() {
@@ -112,10 +138,24 @@ Page({
 
   init() {
     this.fetUseriInfoHandle();
+    if (!config.useMock && dataSource.mode === 'cloud') {
+      request('fetchUserPoints')
+        .then(({ data }) => {
+          this.setData({
+            pointsBalance: Number(data?.balance) || 0,
+            pointsLoaded: true,
+          });
+        })
+        .catch(() => {});
+    }
+  },
+
+  goPointsPage() {
+    wx.navigateTo({ url: '/pages/user/points/index' });
   },
 
   fetUseriInfoHandle() {
-    fetchUserCenter().then(({ userInfo, countsData, orderTagInfos: orderInfo, customerServiceInfo }) => {
+    return fetchUserCenter().then(({ userInfo, countsData, orderTagInfos: orderInfo, customerServiceInfo }) => {
       // eslint-disable-next-line no-unused-expressions
       menuData?.[0].forEach((v) => {
         countsData.forEach((counts) => {
@@ -136,8 +176,9 @@ Page({
         customerServiceInfo,
         currAuthStep: 2,
       });
-      wx.stopPullDownRefresh();
-    });
+    }).catch((error) => {
+      wx.showToast({ title: error.message || '个人中心加载失败', icon: 'none' });
+    }).finally(() => wx.stopPullDownRefresh());
   },
 
   onClickCell({ currentTarget }) {
@@ -153,23 +194,11 @@ Page({
         break;
       }
       case 'help-center': {
-        Toast({
-          context: this,
-          selector: '#t-toast',
-          message: '你点击了帮助中心',
-          icon: '',
-          duration: 1000,
-        });
+        wx.navigateTo({ url: '/pages/user/help/index' });
         break;
       }
       case 'point': {
-        Toast({
-          context: this,
-          selector: '#t-toast',
-          message: '你点击了积分菜单',
-          icon: '',
-          duration: 1000,
-        });
+        wx.navigateTo({ url: '/pages/user/points/index' });
         break;
       }
       case 'coupon': {

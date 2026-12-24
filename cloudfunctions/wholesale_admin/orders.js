@@ -1,19 +1,36 @@
+const { customerPricing, listCustomerPricing, listCustomerDirectory, manageRoles } = require('./customer-pricing');
 const { receiveOffline } = require('./payments');
 const { fulfill } = require('./fulfillment');
-const fulfillmentActions = ['orders.prepare', 'orders.dispatch', 'orders.deliver', 'orders.cancel', 'orders.approveCancel', 'orders.rejectCancel'];
-const { listGoods, detailGoods, saveGoods, createGoods, archiveGoods } = require('./goods');
+const { adjustCustomerPoints } = require('./points');
+const fulfillmentActions = ['orders.prepare', 'orders.dispatch', 'orders.deliver', 'orders.complete', 'orders.return', 'orders.cancel', 'orders.approveCancel', 'orders.rejectCancel'];
+const { listGoods, detailGoods, saveGoods, createGoods, archiveGoods, removeGoodsBatch } = require('./goods');
 
 const { first, listCategories, saveCategory } = require('./catalog');
 const { getSettings, saveSettings } = require('./settings');
+const { listPromotions, savePromotion } = require('./promotions');
+const { manageStores } = require('./stores');
+const { createGoodsImageUpload } = require('./tos');
 
 const summaryFields = [
-  'orderNo', 'createTime', 'orderStatus', 'orderStatusName', 'merchantConfirmedAt', 'merchantPreparedAt', 'merchantDispatchedAt', 'merchantDeliveredAt', 'cancelRequest', 'archivedByMerchant', 'storeName',
-  'totalAmount', 'paymentAmount', 'paidAmount', 'unpaidAmount', 'payStatus', 'paymentMethod', 'payType',
+  'orderNo', 'createTime', 'orderStatus', 'orderStatusName', 'merchantConfirmedAt', 'merchantPreparedAt', 'merchantDispatchedAt', 'merchantDeliveredAt', 'merchantCompletedAt', 'customerCompletedAt', 'merchantReturnedAt', 'merchantPartialReturnedAt', 'cancelRequest', 'archivedByMerchant', 'storeName',
+  'totalAmount', 'paymentAmount', 'paidAmount', 'unpaidAmount', 'returnedAmount', 'payStatus', 'paymentMethod', 'payType',
+  'plannedPoints', 'pointsGrantedAmount', 'pointsGrantedAt', 'pointsClawedBackAmount', 'pointsClawedBackAt',
 ];
-const detailFields = [...summaryFields, 'orderItemVOs', 'logisticsVO', 'remark'];
+const detailFields = [...summaryFields, 'orderItemVOs', 'logisticsVO', 'remark', 'returnRecords'];
 
 function select(record, keys) {
   return Object.fromEntries(keys.map((key) => [key, record[key]]));
+}
+
+function orderTime(row) {
+  const value = Number(row?.createTime);
+  return Number.isFinite(value) ? value : 0;
+}
+
+function compareOrdersByTimeDesc(a, b) {
+  const diff = orderTime(b) - orderTime(a);
+  if (diff !== 0) return diff;
+  return String(b?._id || b?.orderNo || '').localeCompare(String(a?._id || a?.orderNo || ''));
 }
 
 function projection(keys) {
@@ -46,13 +63,36 @@ async function updateOrder(db, orders, filter, event, uid) {
       return { code: 'OK', data: { order: select({ ...row, ...patch }, summaryFields) } };
     }
     if (action === 'orders.remove' && !row.archivedByMerchant) {
-      if (![50, 80].includes(Number(row.orderStatus))) {
-        return { code: 'INVALID_REQUEST', message: '只有已完成或已取消的订单可以归档' };
+      if (![50, 80, 90].includes(Number(row.orderStatus))) {
+        return { code: 'INVALID_REQUEST', message: '只有已完成、已取消或已退货的订单可以归档' };
       }
       await doc.update({ archivedByMerchant: true });
     }
     return { code: 'OK', data: null };
   });
+}
+
+async function removeOrdersBatch(db, event, uid) {
+  const { orderNos } = event;
+  if (!Array.isArray(orderNos) || !orderNos.length || orderNos.length > 20 ||
+      orderNos.some(value => typeof value !== 'string' || !value.trim() || value.length > 128)) {
+    return { code: 'INVALID_REQUEST', message: '请选择 1 至 20 笔有效订单' };
+  }
+  const orders = db.collection('wholesale_orders');
+  const failed = [];
+  let archived = 0;
+  for (const orderNo of new Set(orderNos.map(value => value.trim()))) {
+    try {
+      const result = await updateOrder(db, orders, { orderNo: orderNumber(db.command, orderNo) }, {
+        action: 'orders.remove',
+      }, uid);
+      if (result.code === 'OK') archived += 1;
+      else failed.push({ orderNo, message: result.message });
+    } catch {
+      failed.push({ orderNo, message: '归档结果未确认，请刷新后重试' });
+    }
+  }
+  return { code: 'OK', data: { archived, failed } };
 }
 
 async function handleRequest(db, uid, event) {
@@ -66,8 +106,9 @@ async function handleRequest(db, uid, event) {
   const invalid = (message) => ({ code: 'INVALID_REQUEST', message });
   if (event?.action === 'session') {
     const features = [
-      'goods.detail', 'goods.searchByTitle', 'goods.searchAliases', 'goods.manage', 'goods.archive', 'orders.manage',
-      'orders.fulfillment', 'orders.cancelReview', 'categories.list', 'categories.manage', 'settings.get', 'settings.expanded', 'settings.homeDefaultTab',
+      'goods.pricing', 'goods.points', 'customers.pricing', 'customers.pricing.list', 'customers.directory.list', 'customers.points', 'pricing.roles', 'goods.detail', 'goods.searchByTitle', 'goods.searchAliases', 'goods.manage', 'goods.archive', 'goods.upload', 'orders.manage',
+      'goods.removeBatch', 'orders.fulfillment', 'orders.complete', 'orders.return', 'orders.cancelReview', 'orders.removeBatch', 'categories.list', 'categories.manage',
+      'categories.deleteBatch', 'stores.list', 'stores.manage', 'settings.get', 'settings.expanded', 'settings.homeDefaultTab', 'promotions.manage',
     ];
     if (process.env.WHOLESALE_OFFLINE_RECEIPTS === 'true') features.push('orders.receiveOffline');
     const data = { features };
@@ -82,15 +123,26 @@ async function handleRequest(db, uid, event) {
     }
     return success(data);
   }
+  if (event?.action === 'customers.directory.list') return listCustomerDirectory(db, event);
+  if (event?.action === 'customers.points.adjust') return adjustCustomerPoints(db, { ...event, operatorUid: uid });
+  if (event?.action === 'customers.pricing.list') return listCustomerPricing(db, event);
+  if (['customers.pricing.get', 'customers.pricing.save'].includes(event?.action)) return customerPricing(db, event, uid, orderNumber);
+  if (['pricing.roles.list', 'pricing.roles.save'].includes(event?.action)) return manageRoles(db, event);
   if (event?.action === 'goods.list') return listGoods(db, event);
   if (event?.action === 'goods.detail') return detailGoods(db, event);
   if (event?.action === 'categories.list') return listCategories(db);
-  if (['categories.save', 'categories.create', 'categories.delete'].includes(event?.action)) return saveCategory(db, event);
+  if (['categories.save', 'categories.create', 'categories.delete', 'categories.deleteBatch'].includes(event?.action)) return saveCategory(db, event);
+  if (['stores.list', 'stores.create', 'stores.save', 'stores.delete'].includes(event?.action)) return manageStores(db, event);
   if (event?.action === 'settings.get') return getSettings(db, event);
   if (event?.action === 'settings.save') return saveSettings(db, event);
+  if (event?.action === 'promotions.list') return listPromotions(db);
+  if (event?.action === 'promotions.save') return savePromotion(db, event);
   if (event?.action === 'goods.save') return saveGoods(db, event);
   if (event?.action === 'goods.create') return createGoods(db, event);
+  if (event?.action === 'goods.presignUpload') return createGoodsImageUpload(event);
   if (['goods.remove', 'goods.restore'].includes(event?.action)) return archiveGoods(db, event);
+  if (event?.action === 'goods.removeBatch') return removeGoodsBatch(db, event);
+  if (event?.action === 'orders.removeBatch') return removeOrdersBatch(db, event, uid);
   if (!['orders.list', 'orders.detail', 'orders.confirm', 'orders.remove', 'orders.restore', 'orders.receiveOffline', ...fulfillmentActions].includes(event?.action)) return invalid('不支持的操作');
 
   const { command } = db;
@@ -119,10 +171,11 @@ async function handleRequest(db, uid, event) {
         'receiverProvince', 'receiverCity', 'receiverCountry', 'receiverAddress',
       ]),
       items: (Array.isArray(row.orderItemVOs) ? row.orderItemVOs : []).map((item) => ({
-        ...select(item, ['goodsName', 'skuId', 'actualPrice', 'buyQuantity']),
+        ...select(item, ['id', 'spuId', 'goodsName', 'skuId', 'actualPrice', 'buyQuantity', 'unitPoints', 'earnedPoints', 'returnedQuantity', 'storeName']),
         specifications: (Array.isArray(item.specifications) ? item.specifications : [])
           .map((spec) => select(spec, ['specTitle', 'specValue'])),
       })),
+      returnRecords: Array.isArray(row.returnRecords) ? row.returnRecords : [],
     });
   }
 
@@ -137,7 +190,7 @@ async function listOrders(db, event, filter = {}) {
   const { status, from, until, page = 1 } = event;
   if (!Number.isSafeInteger(page) || page < 1 || page > 10000) return invalid('页码无效');
   if (status != null) {
-    if (![5, 10, 40, 50, 80].includes(status)) return invalid('订单状态无效');
+    if (![5, 10, 40, 50, 80, 90].includes(status)) return invalid('订单状态无效');
     filter.orderStatus = command.in([status, String(status)]);
   }
   if (from != null || until != null) {
@@ -154,9 +207,23 @@ async function listOrders(db, event, filter = {}) {
   const pageSize = 20;
   if (event.archived != null && typeof event.archived !== 'boolean') return invalid('归档筛选无效');
   const visible = event.archived ? { archivedByMerchant: true } : command.or([{ archivedByMerchant: command.exists(false) }, { archivedByMerchant: false }]);
-  const { data } = await orders.where(Object.keys(filter).length ? command.and([filter, visible]) : visible).field(projection(summaryFields))
-    .orderBy('createTime', 'desc').orderBy('_id', 'desc').skip((page - 1) * pageSize).limit(pageSize + 1).get();
-  return success({ rows: data.slice(0, pageSize).map((row) => select(row, summaryFields)), hasNext: data.length > pageSize });
+  const query = orders.where(Object.keys(filter).length ? command.and([filter, visible]) : visible).field(projection(summaryFields));
+  const { total } = await query.count();
+  let rows;
+  if (total <= 200) {
+    const all = [];
+    for (let offset = 0; offset < total; offset += 100) {
+      const { data } = await query.orderBy('createTime', 'desc').orderBy('_id', 'desc').skip(offset).limit(100).get();
+      all.push(...data);
+      if (data.length < 100) break;
+    }
+    rows = all.sort(compareOrdersByTimeDesc).slice((page - 1) * pageSize, (page - 1) * pageSize + pageSize + 1);
+  } else {
+    const { data } = await query.orderBy('createTime', 'desc').orderBy('_id', 'desc')
+      .skip((page - 1) * pageSize).limit(pageSize + 1).get();
+    rows = data.sort(compareOrdersByTimeDesc);
+  }
+  return success({ rows: rows.slice(0, pageSize).map((row) => select(row, summaryFields)), hasNext: rows.length > pageSize });
 }
 
 module.exports = { handleRequest };

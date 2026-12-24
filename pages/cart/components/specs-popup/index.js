@@ -45,9 +45,21 @@ Component({
       type: Array,
       value: [],
     },
+    skuOptions: {
+      type: Array,
+      value: [],
+    },
+    currentSkuId: {
+      type: String,
+      value: '',
+      observer(newVal) {
+        this.setData({ selectedSkuId: newVal });
+      },
+    },
   },
 
   data: {
+    selectedSkuId: '',
     goods: {
       title: '',
       thumb: '',
@@ -61,6 +73,25 @@ Component({
     },
   },
   methods: {
+    selectSku(e) {
+      const { sku } = e.currentTarget.dataset;
+      if (!sku || Number(sku.stockQuantity) <= 0) return;
+      this.setData({
+        selectedSkuId: sku.skuId,
+        'goods.price': sku.price,
+        ...(sku.thumb ? { 'goods.thumb': sku.thumb } : {}),
+      });
+    },
+
+    confirmAction() {
+      const { selectedSkuId, currentSkuId, skuOptions } = this.data;
+      if (skuOptions.length > 1 && selectedSkuId && selectedSkuId !== currentSkuId) {
+        this.triggerEvent('switchsku', { newSkuId: selectedSkuId });
+        return;
+      }
+      this.onClose();
+    },
+
     onClose() {
       this.triggerEvent('close');
     },

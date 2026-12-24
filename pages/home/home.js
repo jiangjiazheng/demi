@@ -26,6 +26,9 @@ Page({
 
   onShow() {
     this.getTabBar().init();
+    if (this.homeInitialized) {
+      this.loadHomePage({ silent: true });
+    }
   },
 
   onLoad() {
@@ -33,7 +36,7 @@ Page({
   },
 
   onReachBottom() {
-    if (this.data.goodsListLoadStatus === 0) {
+    if (!this.data.pageLoading && this.data.goodsListLoadStatus === 0) {
       this.loadGoodsList();
     }
   },
@@ -46,29 +49,47 @@ Page({
     this.loadHomePage();
   },
 
-  loadHomePage() {
-    wx.stopPullDownRefresh();
-
-    this.setData({
-      pageLoading: true,
-    });
-    fetchHome().then(({ swiper, tabList, activityImg, defaultTabKey }) => {
+  loadHomePage({ silent = false } = {}) {
+    const requestId = (this.homeRequestId || 0) + 1;
+    this.homeRequestId = requestId;
+    if (!silent) {
+      this.goodsRequestId = (this.goodsRequestId || 0) + 1;
+      this.setData({
+        pageLoading: true,
+      });
+    }
+    return fetchHome().then(({ swiper, tabList, activityImg, defaultTabKey }) => {
+      if (requestId !== this.homeRequestId) return;
+      this.homeConfigFailed = false;
+      this.homeInitialized = true;
       const tabs = tabList || [];
-      const activeTab = tabs.find((tab) => tab.key === this.data.activeTabKey)
+      const resolvedActivity = !config.useMock && typeof activityImg === 'string' ? activityImg : '';
+      const snapshot = JSON.stringify({ swiper, tabList: tabs, activityImg: resolvedActivity, defaultTabKey: defaultTabKey ?? null });
+      if (silent && snapshot === this.homeSnapshot) return;
+      this.homeSnapshot = snapshot;
+      const previousKey = this.data.activeTabKey;
+      const activeTab = tabs.find((tab) => tab.key === previousKey)
         || (!config.useMock && defaultTabKey != null && tabs.find((tab) => tab.key === defaultTabKey))
         || (!config.useMock && tabs.find((tab) => tab.text === '夏日防晒'))
         || tabs[0];
+      const nextKey = activeTab?.key ?? null;
       this.setData({
         tabList: tabs,
-        activeTabKey: activeTab?.key ?? null,
+        activeTabKey: nextKey,
         imgSrcs: swiper,
-        activityImg: !config.useMock && typeof activityImg === 'string' ? activityImg : '',
+        activityImg: resolvedActivity,
         pageLoading: false,
       });
-      this.loadGoodsList(true);
+      if (!silent || previousKey !== nextKey || !this.data.goodsList.length) {
+        return this.loadGoodsList(true);
+      }
     }).catch((error) => {
+      if (requestId !== this.homeRequestId || silent) return;
+      this.homeConfigFailed = true;
       this.setData({ pageLoading: false, goodsListLoadStatus: 3 });
       wx.showToast({ title: error.message || '首页加载失败', icon: 'none' });
+    }).finally(() => {
+      if (requestId === this.homeRequestId && !silent) wx.stopPullDownRefresh();
     });
   },
 
@@ -80,7 +101,8 @@ Page({
   },
 
   onReTry() {
-    this.loadGoodsList();
+    if (this.homeConfigFailed) return this.loadHomePage();
+    return this.loadGoodsList();
   },
 
   async loadGoodsList(fresh = false) {
@@ -144,6 +166,12 @@ Page({
     const { index: promotionID = 0 } = detail || {};
     wx.navigateTo({
       url: `/pages/promotion/promotion-detail/index?promotion_id=${promotionID}`,
+    });
+  },
+
+  navToAllGoodsSpecial() {
+    wx.navigateTo({
+      url: '/pages/promotion/promotion-detail/index?promotion_id=0',
     });
   },
 });

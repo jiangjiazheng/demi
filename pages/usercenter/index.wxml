@@ -8,6 +8,19 @@
   bind:gotoUserEditPage="gotoUserEditPage"
 />
 <view class="content-wrapper">
+  <view class="points-float-card">
+    <view class="points-float-left" bindtap="goPointsPage">
+      <view class="points-float-label">我的积分</view>
+      <view class="points-float-val {{pointsBalance < 0 ? 'is-negative' : ''}}">{{pointsLoaded ? pointsBalance : 0}}</view>
+      <view class="points-float-sub">{{pointsBalance < 0 ? '负分待后续订单补足' : '订单完成后自动入账 · 明细 ›'}}</view>
+    </view>
+    <view wx:if="{{canIssuePricingReference}}" class="points-float-divider" />
+    <view wx:if="{{canIssuePricingReference}}" class="points-float-right" bindtap="issuePricingReference">
+      <t-icon name="qrcode" size="44rpx" color="#134E7A" />
+      <view class="points-float-action">客户授权码</view>
+      <view class="points-float-sub">绑定大客户价</view>
+    </view>
+  </view>
   <view class="order-group-wrapper">
     <t-order-group orderTagInfos="{{orderTagInfos}}" bind:onClickTop="jumpAllOrder" bind:onClickItem="jumpNav" />
   </view>

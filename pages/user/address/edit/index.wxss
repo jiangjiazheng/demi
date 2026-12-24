@@ -44,6 +44,25 @@ page .divider-line {
   color: #9d9d9f;
 }
 
+.area-picker-field {
+  width: 100%;
+  min-height: 88rpx;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+  color: #333;
+}
+
+.form-address .area-picker-note {
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.area-picker-placeholder {
+  color: #a6a6a6;
+}
+
 .address__tag {
   justify-content: flex-start !important;
 }

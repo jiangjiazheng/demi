@@ -1,5 +1,5 @@
 {
-  "navigationBarTitleText": "营销详情",
+  "navigationBarTitleText": "全部商品",
   "usingComponents": {
     "t-toast": "tdesign-miniprogram/toast/toast",
     "t-image": "/components/webp-image/index",

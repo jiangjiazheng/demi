@@ -12,11 +12,11 @@
 		  data-index="{{index}}"
 		  data-url="{{item.url}}"
 		>
-			<view>
-				<text wx:if="{{shopCartNum > 0 && item.showCartNum}}" class="tag-cart-num">
-					{{shopCartNum > 99 ? '99+' : shopCartNum}}
-				</text>
-				<t-icon prefix="wr" name="{{item.iconName}}" size="40rpx" />
+			<view class="operate-item-inner">
+				<view class="operate-icon-wrap">
+					<t-icon prefix="wr" name="{{item.iconName}}" size="40rpx" />
+					<view wx:if="{{shopCartNum > 0 && item.showCartNum}}" class="tag-cart-num">{{shopCartNum > 99 ? '99+' : shopCartNum}}</view>
+				</view>
 				<view class="operate-text">{{item.title}}</view>
 			</view>
 		</view>
@@ -27,7 +27,7 @@
 				加入购物车
 			</view>
 			<view class="bar-buy {{soldout || !isStock ? 'bar-buyNow-disabled' : ''}}" bindtap="toBuyNow">
-				立即购买
+				立即订货
 			</view>
 		</view>
 	</block>

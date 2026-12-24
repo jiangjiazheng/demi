@@ -45,4 +45,28 @@ async function releaseOrConsume(db, transaction, items, release) {
   return true;
 }
 
-module.exports = { groupOrderItems, releaseOrConsume };
+async function restockOrderItems(db, transaction, items) {
+  const products = groupOrderItems(items);
+  if (!products) return false;
+  const updates = [];
+  for (const [id, skus] of products) {
+    const ref = transaction.collection('wholesale_goods').doc(id);
+    const product = first(await ref.get());
+    if (!Array.isArray(product?.skuList)) return false;
+    const skuList = structuredClone(product.skuList);
+    for (const [skuId, quantity] of skus) {
+      const matches = skuList.filter(sku => String(sku.skuId) === skuId);
+      if (matches.length !== 1) return false;
+      const sku = matches[0];
+      const stock = sku.stockInfo?.stockQuantity != null ? sku.stockInfo : sku;
+      const available = Number(stock.stockQuantity);
+      if (!Number.isSafeInteger(available) || available < 0 || !Number.isSafeInteger(available + quantity)) return false;
+      stock.stockQuantity = available + quantity;
+    }
+    updates.push({ ref, skuList });
+  }
+  for (const { ref, skuList } of updates) await ref.update({ skuList: db.command.set(skuList) });
+  return true;
+}
+
+module.exports = { groupOrderItems, releaseOrConsume, restockOrderItems };

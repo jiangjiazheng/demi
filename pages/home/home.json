@@ -1,5 +1,7 @@
 {
-  "navigationBarTitleText": "首页",
+  "navigationBarTitleText": "德米优供",
+  "navigationBarBackgroundColor": "#134E7A",
+  "navigationBarTextStyle": "white",
   "onReachBottomDistance": 10,
   "backgroundTextStyle": "light",
   "enablePullDownRefresh": true,

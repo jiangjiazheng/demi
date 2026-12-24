@@ -156,6 +156,8 @@
 .pay-item .pay-item__right .pay-item__right__copy {
   width: 80rpx;
   height: 40rpx;
+  flex: none;
+  white-space: nowrap;
   text-align: center;
   font-size: 24rpx;
   line-height: 40rpx;
@@ -181,6 +183,30 @@
   font-size: 26rpx;
   line-height: 40rpx;
   padding-right: 16rpx;
+}
+
+.order-detail .pay-detail .order-number-row {
+  height: auto;
+  min-height: 72rpx;
+  padding: 12rpx 0;
+  box-sizing: border-box;
+}
+
+.order-number-row > text {
+  flex: none;
+}
+
+.order-detail .pay-detail .order-number-row .order-number-value {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+  margin-left: 24rpx;
+}
+
+.order-number-value .order-no {
+  min-width: 0;
+  word-break: break-all;
+  text-align: right;
 }
 
 .pay-item .pay-item__right .normal-color {
@@ -242,4 +268,31 @@
 .t-button {
   --td-button-default-color: #000;
   --td-button-primary-text-color: #fa4126;
+}
+
+.order-store-group-header {
+  display: flex;
+  align-items: center;
+  padding: 20rpx 0 8rpx;
+  font-size: 26rpx;
+  font-weight: 500;
+  color: #333333;
+  border-top: 1rpx solid #f0f0f0;
+  margin-top: 12rpx;
+}
+
+.order-store-group-header:first-child {
+  border-top: none;
+  margin-top: 0;
+  padding-top: 4rpx;
+}
+
+.order-store-group-icon {
+  margin-right: 10rpx;
+}
+
+.order-store-group-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

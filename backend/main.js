@@ -1,8 +1,9 @@
 import { createApp } from 'vue';
 import {
-  ElAlert, ElButton, ElCard, ElConfigProvider, ElContainer, ElDatePicker, ElDescriptions,
-  ElDescriptionsItem, ElDialog, ElForm, ElFormItem, ElHeader, ElInput, ElLoading, ElMain,
-  ElOption, ElSelect, ElTable, ElTableColumn, ElTag,
+  ElAlert, ElButton, ElCard, ElCheckbox, ElCheckboxGroup, ElCol, ElConfigProvider, ElContainer,
+  ElDatePicker, ElDescriptions, ElDescriptionsItem, ElDialog, ElForm, ElFormItem, ElHeader, ElImage,
+  ElInput, ElInputNumber, ElLoading, ElMain, ElOption, ElRadioButton, ElRadioGroup, ElRow, ElSelect,
+  ElTable, ElTableColumn, ElTag,
 } from 'element-plus';
 import 'element-plus/dist/index.css';
 import App from './App.vue';
@@ -10,9 +11,10 @@ import './style.css';
 
 const app = createApp(App);
 for (const component of [
-  ElAlert, ElButton, ElCard, ElConfigProvider, ElContainer, ElDatePicker, ElDescriptions,
-  ElDescriptionsItem, ElDialog, ElForm, ElFormItem, ElHeader, ElInput, ElMain, ElOption,
-  ElSelect, ElTable, ElTableColumn, ElTag,
+  ElAlert, ElButton, ElCard, ElCheckbox, ElCheckboxGroup, ElCol, ElConfigProvider, ElContainer,
+  ElDatePicker, ElDescriptions, ElDescriptionsItem, ElDialog, ElForm, ElFormItem, ElHeader, ElImage,
+  ElInput, ElInputNumber, ElMain, ElOption, ElRadioButton, ElRadioGroup, ElRow, ElSelect,
+  ElTable, ElTableColumn, ElTag,
 ]) {
   app.use(component);
 }

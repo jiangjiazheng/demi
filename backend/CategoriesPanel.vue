@@ -1,14 +1,16 @@
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, onDeactivated, ref, watch } from 'vue';
 
 import { ElMessageBox } from 'element-plus';
+import { showSuccess } from './toast';
 
-const props = defineProps({ call: Function, run: Function, busy: Boolean, manage: Boolean, editAvailable: Boolean, readPublic: Function });
+const props = defineProps({ call: Function, run: Function, busy: Boolean, manage: Boolean, batchRemovalAvailable: Boolean, editAvailable: Boolean, readPublic: Function });
 const tree = ref(null);
+const categoryTable = ref(null);
+const selection = ref([]);
 const target = ref(null);
 const name = ref('');
 const thumbnail = ref('');
-const message = ref('');
 const usedFallback = ref(false);
 const preview = computed(() => /^https:\/\/\S+$/.test(thumbnail.value.trim()) ? thumbnail.value.trim() : '');
 const rows = computed(() => {
@@ -23,7 +25,15 @@ const rows = computed(() => {
   return walk(tree.value?.items ?? []);
 });
 
+function clearSelection() {
+  selection.value = [];
+  categoryTable.value?.clearSelection();
+}
+
+onDeactivated(clearSelection);
+
 async function load() {
+  clearSelection();
   try {
     tree.value = await props.readPublic();
     usedFallback.value = false;
@@ -38,14 +48,12 @@ function select(row) {
   target.value = row;
   name.value = row.name;
   thumbnail.value = row.thumbnail || '';
-  message.value = '';
 }
 
 function add(row) {
   target.value = { creating: true, path: row?.path ?? [] };
   name.value = '';
   thumbnail.value = '';
-  message.value = '';
 }
 
 async function remove(row) {
@@ -56,7 +64,27 @@ async function remove(row) {
   return props.run(async () => {
     await props.call('categories.delete', { path: row.path, revision: tree.value.revision });
     target.value = null;
-    message.value = '分类已删除';
+    showSuccess('分类已删除');
+    await load();
+  });
+}
+
+const canRemove = (row) => !row.children.length;
+
+async function removeSelected() {
+  if (props.busy || !props.manage || !props.batchRemovalAvailable) return;
+  const paths = selection.value.filter(canRemove).map(row => row.path);
+  if (!paths.length || paths.length > 50) return;
+  const revision = tree.value.revision;
+  return props.run(async () => {
+    const confirmed = await ElMessageBox.confirm(`确定删除选中的 ${paths.length} 个分类？`, '批量删除分类', {
+      type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消',
+    }).then(() => true, () => false);
+    if (!confirmed) return;
+    clearSelection();
+    const { removed } = await props.call('categories.deleteBatch', { paths, revision });
+    target.value = null;
+    showSuccess(`已删除 ${removed} 个分类`);
     await load();
   });
 }
@@ -70,7 +98,7 @@ function save() {
       path: draft.path, name: name.value.trim(), thumbnail: props.manage ? thumbnail.value.trim() : undefined, revision,
     });
     target.value = null;
-    message.value = '分类已保存';
+    showSuccess('分类已保存');
     await load();
   });
 }
@@ -92,13 +120,17 @@ if (!props.busy) {
     <div class="page-heading">
       <h1>商品分类</h1>
       <el-button v-if="manage" type="primary" :disabled="busy || !tree" @click="add()">新增一级分类</el-button>
-      <el-button :disabled="busy" @click="run(async () => { target = null; message = ''; await load(); })">重新加载</el-button>
+      <el-button v-if="manage && batchRemovalAvailable" type="danger" plain
+        :disabled="busy || !selection.length || selection.length > 50" @click="removeSelected">
+        批量删除{{ selection.length ? `（${selection.length}）` : '' }}
+      </el-button>
+      <el-button :disabled="busy" @click="run(async () => { target = null; await load(); })">重新加载</el-button>
     </div>
+    <el-alert v-if="selection.length > 50" class="notice" type="warning" :closable="false" title="每次最多删除 50 个分类，请减少勾选项。" />
     <el-alert v-if="usedFallback" class="notice" type="info" :closable="false"
       title="分类暂无法直读，当前通过管理服务读取。" />
     <el-alert v-if="tree && !manage && editAvailable" class="notice" type="info" :closable="false"
       title="当前云函数仅支持改名。部署新版 wholesale_admin 后可新增、编辑图片和删除分类。" />
-    <el-alert v-if="message" class="notice" type="success" :title="message" :closable="false" />
     <el-card v-if="target" class="notice" shadow="never">
       <el-form class="filters" label-position="top" :disabled="busy" @submit.prevent="save">
         <el-form-item label="分类名称"><el-input v-model="name" :maxlength="60" /></el-form-item>
@@ -114,7 +146,9 @@ if (!props.busy) {
         <el-button @click="target = null">取消</el-button>
       </el-form>
     </el-card>
-    <el-table v-loading="busy" :data="rows" empty-text="暂无可显示的分类">
+    <el-table ref="categoryTable" v-loading="busy" :data="rows" empty-text="暂无可显示的分类"
+      @selection-change="selection = $event">
+      <el-table-column v-if="manage && batchRemovalAvailable" type="selection" width="48" :selectable="canRemove" />
       <el-table-column label="分类名称">
         <template #default="{ row }"><span :style="{ paddingInlineStart: row.depth * 24 + 'px' }">{{ row.name }}</span></template>
       </el-table-column>
@@ -130,7 +164,7 @@ if (!props.busy) {
         <template #default="{ row }">
           <el-button v-if="editAvailable" link type="primary" :disabled="busy" @click="select(row)">{{ manage ? '编辑' : '改名' }}</el-button>
           <el-button v-if="manage && row.path.length < 3" link type="primary" :disabled="busy" @click="add(row)">新增子分类</el-button>
-          <el-button v-if="manage" link type="danger" :disabled="busy || !!row.children.length" @click="remove(row)">删除</el-button>
+          <el-button v-if="manage" link type="danger" :disabled="busy || !canRemove(row)" @click="remove(row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>

@@ -2,6 +2,8 @@ export const modules = [
   { id: 'orders', name: '订单管理' },
   { id: 'goods', name: '商品管理' },
   { id: 'categories', name: '商品分类' },
+  { id: 'stores', name: '店铺管理' },
+  { id: 'customers', name: '客户管理' },
   { id: 'settings', name: '店铺设置' },
 ];
 

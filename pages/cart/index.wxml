@@ -1,11 +1,15 @@
 <!-- 分层购物车 -->
 <block wx:if="{{cartGroupData.isNotEmpty}}">
+  <view wx:if="{{cartGroupData.pricingError}}">部分商品无法取得报价，标价仅供参考，小计未计入这些商品。</view>
   <cart-group
     store-goods="{{ cartGroupData.storeGoods }}"
     invalid-good-items="{{ cartGroupData.invalidGoodItems }}"
+    managing="{{ managing }}"
     bindselectgoods="onGoodsSelect"
     bindselectstore="onStoreSelect"
     bindchangequantity="onQuantityChange"
+    bindtogglemanage="onToggleManage"
+    bindswitchsku="onSwitchSku"
     bindgocollect="goCollect"
     bindgoodsclick="goGoodsDetail"
     bindclearinvalidgoods="clearInvalidGoods"
@@ -15,17 +19,23 @@
   <view class="gap" />
   <!-- 商品小计以及结算按钮 -->
   <cart-bar
-    is-all-selected="{{cartGroupData.isAllSelected}}"
+    is-all-selected="{{ managing ? manageAllSelected : cartGroupData.isAllSelected }}"
     total-amount="{{cartGroupData.totalAmount}}"
     total-goods-num="{{cartGroupData.selectedGoodsCount}}"
     total-discount-amount="{{cartGroupData.totalDiscountAmount}}"
+    selected-points="{{cartGroupData.selectedPoints || 0}}"
+    managing="{{ managing }}"
+    manage-count="{{ manageCount }}"
     fixed="{{true}}"
-    bottomHeight="{{110}}"
+    bottomHeight="{{100}}"
     bindhandleSelectAll="onSelectAll"
     bindhandleToSettle="onToSettle"
+    bindhandleDeleteSelected="onBatchDelete"
   />
 </block>
 <!-- 购物车空态 -->
-<cart-empty wx:else bind:handleClick="onGotoHome" />
+<button wx:elif="{{cartLoadError}}" bindtap="retryLoad">购物车加载失败，点击重试</button>
+<cart-empty wx:elif="{{cartGroupData}}" bind:handleClick="onGotoHome" />
+<view wx:else />
 <t-toast id="t-toast" />
 <t-dialog id="t-dialog" />

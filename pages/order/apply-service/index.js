@@ -1,3 +1,4 @@
+import { withRequestLoading } from '../../../services/_utils/request-loading';
 import Dialog from 'tdesign-miniprogram/dialog/index';
 import Toast from 'tdesign-miniprogram/toast/index';
 import { priceFormat } from '../../../utils/util';
@@ -133,37 +134,30 @@ Page({
   },
 
   async refresh() {
-    wx.showLoading({ title: 'loading' });
-    try {
-      const res = await this.getRightsPreview();
-      wx.hideLoading();
-      const goodsInfo = {
-        id: res.data.skuId,
-        thumb: res.data.goodsInfo && res.data.goodsInfo.skuImage,
-        title: res.data.goodsInfo && res.data.goodsInfo.goodsName,
-        spuId: res.data.spuId,
-        skuId: res.data.skuId,
-        specs: ((res.data.goodsInfo && res.data.goodsInfo.specInfo) || []).map((s) => s.specValue),
-        paidAmountEach: res.data.paidAmountEach,
-        boughtQuantity: res.data.boughtQuantity,
-      };
-      this.setData({
-        goodsInfo,
-        'serviceFrom.amount': {
-          max: res.data.refundableAmount,
-          current: res.data.refundableAmount,
-        },
-        'serviceFrom.returnNum': res.data.numOfSku,
-        amountTip: `最多可申请退款¥ ${priceFormat(res.data.refundableAmount, 2)}，含发货运费¥ ${priceFormat(
-          res.data.shippingFeeIncluded,
-          2,
-        )}`,
-        maxApplyNum: res.data.numOfSkuAvailable,
-      });
-    } catch (err) {
-      wx.hideLoading();
-      throw err;
-    }
+    const res = await withRequestLoading(() => this.getRightsPreview());
+    const goodsInfo = {
+      id: res.data.skuId,
+      thumb: res.data.goodsInfo && res.data.goodsInfo.skuImage,
+      title: res.data.goodsInfo && res.data.goodsInfo.goodsName,
+      spuId: res.data.spuId,
+      skuId: res.data.skuId,
+      specs: ((res.data.goodsInfo && res.data.goodsInfo.specInfo) || []).map((s) => s.specValue),
+      paidAmountEach: res.data.paidAmountEach,
+      boughtQuantity: res.data.boughtQuantity,
+    };
+    this.setData({
+      goodsInfo,
+      'serviceFrom.amount': {
+        max: res.data.refundableAmount,
+        current: res.data.refundableAmount,
+      },
+      'serviceFrom.returnNum': res.data.numOfSku,
+      amountTip: `最多可申请退款¥ ${priceFormat(res.data.refundableAmount, 2)}，含发货运费¥ ${priceFormat(
+        res.data.shippingFeeIncluded,
+        2,
+      )}`,
+      maxApplyNum: res.data.numOfSkuAvailable,
+    });
   },
 
   async getRightsPreview() {

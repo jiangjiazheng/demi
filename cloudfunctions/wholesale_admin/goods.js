@@ -1,12 +1,23 @@
+const { listRoles } = require('./customer-pricing');
+const { DEFAULT_STORE, listStores } = require('./stores');
+const { normalizePoints } = require('./points');
+const { customRole, largeCustomer, rulesCollection, validTierPricingMode, normalizeTierPricingMode, baselinePrices, validRows, readOptionalDocument } = require('./pricing-rules');
 const { randomUUID } = require('node:crypto');
-const { options, token, first, url, list } = require('./catalog');
+const { options, token, first, url, list, homeTabOptions, categoryTreeDoc,
+  lockCategoryTree, categoryOptions, runCatalogTransaction } = require('./catalog');
 const collection = 'wholesale_goods';
 const fields = { _id: true, title: true, spuId: true, isPutOnSale: true,
-  primaryImage: true, minSalePrice: true, paymentMethod: true };
+  primaryImage: true, minSalePrice: true, paymentMethod: true, storeId: true, storeName: true };
 const pageSize = 20;
 const isOnSale = (value) => ![0, '0', false].includes(value);
 const ok = (data) => ({ code: 'OK', data });
 const invalid = (message) => ({ code: 'INVALID_REQUEST', message });
+
+function normalizeStoreId(row) {
+  const rawId = row?.storeId == null || String(row.storeId).trim() === '' ? DEFAULT_STORE.id : String(row.storeId).trim();
+  const rawName = typeof row?.storeName === 'string' && row.storeName.trim() ? row.storeName.trim() : DEFAULT_STORE.name;
+  return rawName === DEFAULT_STORE.name && ['1', '1000'].includes(rawId) ? DEFAULT_STORE.id : rawId;
+}
 
 function summary(row) {
   return {
@@ -17,6 +28,8 @@ function summary(row) {
     minSalePrice: row.minSalePrice,
     paymentMethod: row.paymentMethod ?? 'offline',
     onSale: isOnSale(row.isPutOnSale),
+    storeId: normalizeStoreId(row),
+    storeName: typeof row.storeName === 'string' && row.storeName.trim() ? row.storeName.trim() : DEFAULT_STORE.name,
   };
 }
 
@@ -62,28 +75,46 @@ function skuPrice(sku, row) {
   return raw != null && raw !== '' && Number.isSafeInteger(price) && price >= 0 ? price : null;
 }
 
-function editable(row) {
+async function readPricingRows(db, row, id) {
+  if (row.pricingRevision == null) return [];
+  const rule = await readOptionalDocument(db.collection(rulesCollection).doc(id));
+  if (rule?.revision !== row.pricingRevision) throw new Error('Pricing revision mismatch');
+  return rule.rows;
+}
+
+function editable(row, pricingRows) {
   return {
     title: summary(row).title,
     searchAliases: typeof row.searchAliases === 'string' ? row.searchAliases : '',
     onSale: isOnSale(row.isPutOnSale),
+    showSoldNum: Boolean(row.showSoldNum),
     paymentMethod: row.paymentMethod ?? 'offline',
     categoryId: String(row.categoryId ?? ''),
+    storeId: normalizeStoreId(row),
     homeTabKey: row.homeTabKey ?? null,
     primaryImage: typeof row.primaryImage === 'string' ? row.primaryImage : '',
     images: stringList(row.images),
     desc: stringList(row.desc),
+    pricingRows,
+    tierPricingMode: normalizeTierPricingMode(row.tierPricingMode),
     prices: (Array.isArray(row.skuList) ? row.skuList : []).map((sku) => ({
       id: String(sku.skuId ?? ''), price: skuPrice(sku, row),
+    })),
+    skuPoints: (Array.isArray(row.skuList) ? row.skuList : []).map((sku) => ({
+      id: String(sku.skuId ?? ''), points: normalizePoints(sku.pointsPerUnit),
     })),
   };
 }
 
 async function detailGoods(db, { id }) {
   if (!validId(id)) return invalid('商品编号无效');
-  const [row, choices] = await Promise.all([db.collection(collection).doc(id).get().then(first), options(db)]);
+  const [row, choices, stores] = await Promise.all([
+    db.collection(collection).doc(id).get().then(first),
+    options(db),
+    listStores(db),
+  ]);
   if (!row || row.archivedByMerchant) return { code: 'NOT_FOUND', message: '商品不存在，请刷新列表' };
-  const value = editable(row);
+  const value = editable(row, await readPricingRows(db, row, id));
   const specGroups = Array.isArray(row.specList) ? row.specList : [];
   const skus = (Array.isArray(row.skuList) ? row.skuList : []).map((sku) => ({
     id: String(sku.skuId ?? ''),
@@ -95,13 +126,20 @@ async function detailGoods(db, { id }) {
       return [spec?.specTitle || group?.title, spec?.specValue || item?.specValue].filter(Boolean).join(' ');
     }).filter(Boolean).join(' / '),
   }));
-  return ok({ ...summary(row), value, revision: token(value), choices, skus });
+  return ok({
+    ...summary(row),
+    value,
+    revision: token(value),
+    choices: { ...choices, stores: stores.map(({ id: storeId, name, enabled }) => ({ id: storeId, name, enabled })) },
+    skus,
+    pricingRoles: await listRoles(db),
+  });
 }
 
-function updatePrices(row, prices, command, patch) {
-  if (prices.length === 0 || prices.length !== row.skuList?.length ||
-      new Set(prices.map(({ id }) => id)).size !== prices.length) return false;
-  const result = row.skuList.map((sku) => {
+function updatePrices(skuList, prices, patch) {
+  if (prices.length === 0 || prices.length !== skuList?.length ||
+      new Set(prices.map(({ id }) => id)).size !== prices.length) return null;
+  const result = skuList.map((sku) => {
     const next = prices.find(({ id }) => id === String(sku.skuId));
     if (!next || !Number.isSafeInteger(next.price) || next.price < 0) return null;
     const salePrice = Array.isArray(sku.priceInfo) && sku.priceInfo.some((entry) => Number(entry?.priceType) === 1);
@@ -109,11 +147,21 @@ function updatePrices(row, prices, command, patch) {
     return { ...sku, priceInfo: sku.priceInfo.map((entry) =>
       Number(entry?.priceType) === 1 ? { ...entry, price: next.price } : entry) };
   });
-  if (result.some((row) => !row)) return false;
-  patch.skuList = command.set(result);
+  if (result.some((entry) => !entry)) return null;
   patch.minSalePrice = Math.min(...prices.map(({ price }) => price));
   patch.maxSalePrice = Math.max(...prices.map(({ price }) => price));
-  return true;
+  return result;
+}
+
+function updateSkuPoints(skuList, skuPoints) {
+  if (!Array.isArray(skuPoints) || skuPoints.length !== skuList?.length ||
+      new Set(skuPoints.map((entry) => entry && String(entry.id))).size !== skuPoints.length) return null;
+  const result = skuList.map((sku) => {
+    const next = skuPoints.find((entry) => entry && String(entry.id) === String(sku.skuId));
+    if (!next || !Number.isSafeInteger(next.points) || next.points < 0 || next.points > 1000000) return null;
+    return { ...sku, pointsPerUnit: next.points };
+  });
+  return result.some((entry) => !entry) ? null : result;
 }
 
 async function saveGoods(db, { id, value, revision }) {
@@ -125,12 +173,12 @@ async function saveGoods(db, { id, value, revision }) {
     return invalid('商品信息不完整或格式不正确');
   }
   if (value.onSale && value.paymentMethod === 'wechat') return invalid('微信支付尚未接通。请选择线下付款，或先下架再保存微信付款配置');
-  const choices = await options(db);
-  const result = await db.runTransaction(async (transaction) => {
+  const [homeTabs, stores] = await Promise.all([homeTabOptions(db), listStores(db)]);
+  return runCatalogTransaction(db, async (transaction) => {
     const doc = transaction.collection(collection).doc(id);
     const row = first(await doc.get());
     if (!row || row.archivedByMerchant) return { code: 'NOT_FOUND', message: '商品不存在，请刷新列表' };
-    const previous = editable(row);
+    const previous = editable(row, await readPricingRows(transaction, row, id));
     if (token(previous) !== revision) return { code: 'CONFLICT', message: '商品已被修改，请重新打开详情' };
     const patch = {};
     if (previous.title !== value.title) patch.title = value.title.trim();
@@ -146,13 +194,25 @@ async function saveGoods(db, { id, value, revision }) {
       if (previous.searchAliases !== searchAliases) patch.searchAliases = searchAliases;
     }
     if (previous.onSale !== value.onSale) patch.isPutOnSale = value.onSale ? 1 : 0;
+    if (value.showSoldNum !== undefined) {
+      if (typeof value.showSoldNum !== 'boolean') return invalid('已售数量展示开关无效');
+      if (previous.showSoldNum !== value.showSoldNum) patch.showSoldNum = value.showSoldNum;
+    }
     if (previous.paymentMethod !== value.paymentMethod) patch.paymentMethod = value.paymentMethod;
     if (previous.categoryId !== value.categoryId) {
-      if (value.categoryId && !choices.categories.some(({ id }) => id === value.categoryId)) return invalid('分类已不存在');
       patch.categoryId = value.categoryId;
     }
+    if (value.storeId !== undefined) {
+      const nextStoreId = typeof value.storeId === 'string' && value.storeId.trim() ? value.storeId.trim() : DEFAULT_STORE.id;
+      if (nextStoreId !== previous.storeId) {
+        const store = stores.find((entry) => entry.id === nextStoreId);
+        if (!store) return invalid('所选店铺不存在');
+        patch.storeId = store.id;
+        patch.storeName = store.name;
+      }
+    }
     if (previous.homeTabKey !== value.homeTabKey) {
-      if (value.homeTabKey !== null && !choices.homeTabs.some(({ key }) => key === value.homeTabKey)) {
+      if (value.homeTabKey !== null && !homeTabs.some(({ key }) => key === value.homeTabKey)) {
         return invalid('首页栏目已不存在');
       }
       patch.homeTabKey = value.homeTabKey;
@@ -166,26 +226,109 @@ async function saveGoods(db, { id, value, revision }) {
       if (!list(value[field], 40, url)) return invalid('图片须使用 HTTPS 或云存储地址，每组最多 40 张');
       patch[field] = db.command.set(value[field]);
     }
-    if (!same(previous.prices, value.prices) && !updatePrices(row, value.prices, db.command, patch)) {
-      return invalid('规格价格无效，请为每个规格填写非负的整数分金额');
+    if (patch.categoryId) {
+      const tree = categoryTreeDoc(transaction);
+      await lockCategoryTree(tree);
+      const current = first(await tree.get());
+      if (!Array.isArray(current?.items)) throw new Error('Missing category tree');
+      if (!categoryOptions(current.items).some(({ id }) => id === patch.categoryId)) return invalid('分类已不存在');
     }
+    if (value.tierPricingMode !== undefined) {
+      if (!validTierPricingMode(value.tierPricingMode)) return invalid('阶梯计算方式无效');
+      const normalizedMode = normalizeTierPricingMode(value.tierPricingMode);
+      if (previous.tierPricingMode !== normalizedMode) patch.tierPricingMode = normalizedMode;
+    }
+    const nextTierMode = normalizeTierPricingMode(value.tierPricingMode ?? previous.tierPricingMode);
+    const rows = value.pricingRows === undefined ? previous.pricingRows : value.pricingRows;
+    let nextSkuList = null;
+    if (row.pricingRevision != null || !same(rows, [])) {
+      if (!validRows(rows, row.skuList, nextTierMode)) {
+        return invalid(nextTierMode === 'per_sku'
+          ? '按规格独立计算时，每个规格须有散客 1 件基础价，每个角色/规格/起批量组合唯一，单价须为非负整数分'
+          : '阶梯价须包含散客 1 件档，每个角色和起批量组合唯一，每档须为所有当前规格填写整数分单价');
+      }
+      if (!same(previous.pricingRows, rows) || previous.tierPricingMode !== nextTierMode) {
+        const roles = new Set((await listRoles(transaction)).map(({ id }) => id));
+        const hasLegacy = previous.pricingRows.some(({ role }) => role === largeCustomer);
+        if (rows.some(({ role }) => (customRole(role) && !roles.has(role)) ||
+            (role === largeCustomer && !hasLegacy))) return invalid('请选择已定义的定价角色');
+        const normalized = rows.map(({ role, minimum, prices }) => ({
+          role, minimum, prices: prices.map(({ id, price }) => ({ id, price })),
+        }));
+        nextSkuList = updatePrices(row.skuList, baselinePrices(normalized, row.skuList), patch);
+        if (!nextSkuList) return invalid('规格价格无效');
+        patch.pricingRevision = randomUUID();
+        await transaction.collection(rulesCollection).doc(id).set({ revision: patch.pricingRevision, rows: normalized });
+      }
+    } else if (!same(previous.prices, value.prices)) {
+      nextSkuList = updatePrices(row.skuList, value.prices, patch);
+      if (!nextSkuList) return invalid('规格价格无效，请为每个规格填写非负的整数分金额');
+    }
+    if (value.skuPoints !== undefined && !same(previous.skuPoints, value.skuPoints)) {
+      const updated = updateSkuPoints(nextSkuList || row.skuList, value.skuPoints);
+      if (!updated) return invalid('规格积分须为 0 至 1000000 的整数');
+      nextSkuList = updated;
+    }
+    if (nextSkuList) patch.skuList = db.command.set(nextSkuList);
     if (Object.keys(patch).length) await doc.update(patch);
     return ok(null);
   });
-  return result;
 }
 
-async function createGoods(db, { title, price, stock, primaryImage = '' }) {
+const nonnegativeInteger = (value) => Number.isSafeInteger(value) && value >= 0;
+
+async function createGoods(db, { title, price, stock, pointsPerUnit, primaryImage = '', skus, storeId }) {
   if (typeof title !== 'string' || !title.trim() || title.trim().length > 240 ||
-      !Number.isSafeInteger(price) || price < 0 || !Number.isSafeInteger(stock) || stock < 0 ||
-      (primaryImage !== '' && !url(primaryImage))) return invalid('请检查名称、售价、库存和主图地址');
+      (primaryImage !== '' && !url(primaryImage))) return invalid('请检查商品名称和主图地址');
+  const requestedStoreId = typeof storeId === 'string' && storeId.trim() ? storeId.trim() : DEFAULT_STORE.id;
+  const stores = await listStores(db);
+  const targetStore = stores.find((entry) => entry.id === requestedStoreId);
+  if (!targetStore || targetStore.enabled === false) return invalid('所选店铺不存在或已停用');
+  const legacy = skus === undefined;
+  const entries = legacy ? [{ price, stock, pointsPerUnit }] : skus;
+  if (!Array.isArray(entries) || entries.length < 1 || entries.length > 5) return invalid('请填写 1 至 5 款规格');
+  const names = new Set();
+  for (const [index, entry] of entries.entries()) {
+    if (!entry || !nonnegativeInteger(entry.price) || (entry.stock !== undefined && !nonnegativeInteger(entry.stock))) {
+      return invalid(`第 ${index + 1} 款的售价须为非负整数分，库存须为非负整数`);
+    }
+    if (entry.pointsPerUnit !== undefined && (!nonnegativeInteger(entry.pointsPerUnit) || entry.pointsPerUnit > 1000000)) {
+      return invalid(`第 ${index + 1} 款的赠送积分须为 0 至 1000000 的整数`);
+    }
+    if (legacy) continue;
+    const name = typeof entry.name === 'string' ? entry.name.trim() : '';
+    if (!name || name.length > 80 || names.has(name)) return invalid('规格名称须为 1 至 80 个字符且不能重复');
+    names.add(name);
+  }
+
   const id = randomUUID();
-  await db.collection(collection).doc(id).set({
-    spuId: id, title: title.trim(), primaryImage, images: primaryImage ? [primaryImage] : [],
-    desc: [], specList: [], skuList: [{ skuId: id, specInfo: [], price, stockQuantity: stock }],
-    minSalePrice: price, maxSalePrice: price, isPutOnSale: 0, paymentMethod: 'offline',
+  const specId = `${id}-spec`;
+  const specValueList = [...names].map((specValue, index) => ({ specValueId: `${id}-value-${index + 1}`, specValue }));
+  const specList = legacy ? [] : [{ specId, title: '规格', specValueList }];
+  const skuList = entries.map(({ price, stock, pointsPerUnit: skuPts }, index) => ({
+    skuId: legacy ? id : `${id}-sku-${index + 1}`,
+    specInfo: legacy ? [] : [{ specId, specValueId: specValueList[index].specValueId }],
+    price,
+    stockQuantity: stock === undefined ? 1000 : stock,
+    ...(skuPts > 0 ? { pointsPerUnit: skuPts } : {}),
+  }));
+  const prices = skuList.map((sku) => sku.price);
+  return db.runTransaction(async (transaction) => {
+    const sequence = transaction.collection('wholesale_number_sequences').doc('goods');
+    const current = (await readOptionalDocument(sequence))?.last;
+    if (!Number.isSafeInteger(current) || current < 10000000 || current >= 99999999) {
+      return { code: 'NUMBER_UNAVAILABLE', message: '商品编号流水未初始化或已用完' };
+    }
+    const next = current + 1;
+    await sequence.update({ last: next });
+    await transaction.collection(collection).doc(id).set({
+      spuId: String(next), title: title.trim(), primaryImage, images: primaryImage ? [primaryImage] : [],
+      desc: [], specList, skuList,
+      storeId: targetStore.id, storeName: targetStore.name,
+      minSalePrice: Math.min(...prices), maxSalePrice: Math.max(...prices), isPutOnSale: 0, paymentMethod: 'offline',
+    });
+    return ok({ id, spuId: String(next) });
   });
-  return ok({ id });
 }
 
 async function archiveGoods(db, { id, action }) {
@@ -202,4 +345,27 @@ async function archiveGoods(db, { id, action }) {
   });
 }
 
-module.exports = { listGoods, detailGoods, saveGoods, createGoods, archiveGoods };
+async function removeGoodsBatch(db, { ids }) {
+  if (!Array.isArray(ids) || ids.length < 1 || ids.length > 50 || ids.some((id) => !validId(id))) {
+    return invalid('请选择 1 至 50 件有效商品');
+  }
+  const uniqueIds = [...new Set(ids)];
+  return db.runTransaction(async (transaction) => {
+    let found = 0;
+    let removed = 0;
+    for (const id of uniqueIds) {
+      const doc = transaction.collection(collection).doc(id);
+      const row = await readOptionalDocument(doc);
+      if (!row) continue;
+      found += 1;
+      if (!row.archivedByMerchant) {
+        await doc.update({ isPutOnSale: 0, archivedByMerchant: true });
+        removed += 1;
+      }
+    }
+    if (!found) return invalid('所选商品不存在');
+    return ok({ removed, total: uniqueIds.length });
+  });
+}
+
+module.exports = { listGoods, detailGoods, saveGoods, createGoods, archiveGoods, removeGoodsBatch };

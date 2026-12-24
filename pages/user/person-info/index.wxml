@@ -8,12 +8,29 @@
       arrow
       t-class-left="order-group__left"
     >
-      <t-image slot="note" src="{{personInfo.avatarUrl}}" t-class="avatarUrl" mode="aspectFill" />
+      <button
+        wx:if="{{!useMock}}"
+        slot="note"
+        class="avatar-btn"
+        open-type="chooseAvatar"
+        bind:chooseavatar="onChooseAvatar"
+      >
+        <t-image wx:if="{{personInfo.avatarUrl}}" src="{{personInfo.avatarUrl}}" t-class="avatarUrl" mode="aspectFill" />
+        <view wx:else class="avatar-placeholder">
+          <t-icon name="user" size="44rpx" color="#134E7A" />
+        </view>
+      </button>
+      <block wx:else slot="note">
+        <t-image wx:if="{{personInfo.avatarUrl}}" src="{{personInfo.avatarUrl}}" t-class="avatarUrl" mode="aspectFill" />
+        <view wx:else class="avatar-placeholder">
+          <t-icon name="user" size="44rpx" color="#134E7A" />
+        </view>
+      </block>
     </t-cell>
     <t-cell
       title="昵称"
       arrow
-      note="{{personInfo.nickName}}"
+      note="{{personInfo.nickName || '未设置'}}"
       data-type="name"
       bind:click="onClickCell"
       t-class="t-cell-class"
@@ -22,7 +39,7 @@
     <t-cell
       title="性别"
       arrow
-      note="{{genderMap[personInfo.gender]}}"
+      note="{{genderMap[personInfo.gender] || '未设置'}}"
       data-type="gender"
       bind:click="onClickCell"
       t-class="t-cell-class"
@@ -40,9 +57,27 @@
     />
   </t-cell-group>
 </view>
-<view class="person-info__wrapper">
+<view wx:if="{{useMock}}" class="person-info__wrapper">
   <view class="person-info__btn" bind:tap="openUnbindConfirm"> 切换账号登录 </view>
 </view>
+<t-dialog
+  visible="{{phoneDialogVisible}}"
+  title="绑定联系手机号"
+  confirm-btn="{{ { content: '保存', variant: 'base' } }}"
+  cancel-btn="取消"
+  bind:confirm="confirmPhone"
+  bind:cancel="closePhoneDialog"
+>
+  <input
+    slot="content"
+    class="phone-dialog-input"
+    type="number"
+    maxlength="11"
+    placeholder="请输入 11 位手机号（留空可解绑）"
+    value="{{phoneInput}}"
+    bindinput="onPhoneInput"
+  />
+</t-dialog>
 <t-select-picker
   show="{{typeVisible}}"
   picker-options="{{pickerOptions}}"

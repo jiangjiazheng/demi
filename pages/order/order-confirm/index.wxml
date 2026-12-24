@@ -4,6 +4,12 @@
 <wxs module="getNotes" src="./getNotes.wxs" />
 <view class="order-sure" wx:if="{{!loading}}">
   <address-card addressData="{{userAddress}}" bind:addclick="onGotoAddress" bind:addressclick="onGotoAddress" />
+  <view class="order-wrapper" wx:if="{{quoteStatus === 'review'}}" role="status">
+    结算价格已刷新，请核对各商品单价后重新提交。
+  </view>
+  <view class="order-wrapper" wx:elif="{{quoteStatus === 'failed'}}" role="status">
+    结算价格加载失败，请重试获取报价。
+  </view>
   <view
     class="order-wrapper"
     wx:for="{{settleDetailData.storeGoodsList}}"
@@ -51,9 +57,18 @@
           +
           <price fill decimalSmaller price="{{settleDetailData.totalDeliveryFee}}" />
         </block>
-        <text wx:else>免运费</text>
+        <text wx:elif="{{settleDetailData.deliveryFeeLabel === '超出配送范围'}}" class="primary">{{settleDetailData.deliveryFeeLabel}}</text>
+        <block wx:else>
+          <text class="primary" style="margin-right: 12rpx; font-weight: 500;">{{settleDetailData.deliveryFeeLabel || '免运费'}}</text>
+          <price fill decimalSmaller price="{{0}}" />
+        </block>
       </view>
     </view>
+    <view class="pay-item" wx:if="{{settleDetailData.deliveryFeeHint}}">
+      <text />
+      <text class="pay-item__right primary" style="font-size: 22rpx;">{{settleDetailData.deliveryFeeHint}}</text>
+    </view>
+    <!-- 暂先隐藏活动优惠与优惠券
     <view class="pay-item">
       <text>活动优惠</text>
       <view class="pay-item__right primary font-bold">
@@ -78,9 +93,14 @@
         <t-icon name="chevron-right" size="32rpx" color="#BBBBBB" />
       </view>
     </view>
+    -->
+    <view class="pay-item" wx:if="{{settleDetailData.totalPlannedPoints > 0}}">
+      <text>预计可得积分</text>
+      <text class="pay-item__right primary font-bold">+{{settleDetailData.totalPlannedPoints}} 分（完成后发放）</text>
+    </view>
     <view class="pay-item" wx:if="{{settleDetailData.paymentMethod}}">
       <text>付款方式</text>
-      <text class="pay-item__right">{{settleDetailData.paymentMethod === 'offline' ? '交货后线下付款' : settleDetailData.paymentMethod === 'wechat' ? '微信支付' : '请按付款方式分开下单'}}</text>
+      <text class="pay-item__right">{{settleDetailData.paymentMethod === 'offline' ? '交货后线下付款' : settleDetailData.paymentMethod === 'wechat' ? '微信支付尚未开通' : '请按付款方式分开下单'}}</text>
     </view>
     <view class="pay-item" wx:if="{{settleDetailData.invoiceSupport}}">
       <text>发票</text>
@@ -109,8 +129,8 @@
   <view class="wx-pay-cover">
     <view class="wx-pay">
       <price decimalSmaller fill class="price" price="{{settleDetailData.totalPayAmount || '0'}}" />
-      <view class="submit-btn {{ settleDetailData.settleType === 1 ? '':'btn-gray'}}" bindtap="submitOrder">
-        提交订单
+      <view class="submit-btn {{ settleDetailData.settleType === 1 || quoteStatus === 'failed' ? '':'btn-gray'}}" bindtap="submitOrder">
+        {{quoteStatus === 'failed' ? '重试获取报价' : '提交订单'}}
       </view>
     </view>
   </view>

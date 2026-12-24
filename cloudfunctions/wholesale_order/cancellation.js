@@ -1,3 +1,4 @@
+const { orderNumberValues } = require('./order-number');
 const { CheckoutError } = require('./checkout');
 const { groupOrderItems, releaseOrConsume } = require('./order-stock');
 
@@ -7,7 +8,7 @@ async function cancelOrder(db, openid, { orderNo, reason = '' } = {}, apply) {
     throw new CheckoutError('请填写有效订单号及取消原因');
   }
   const orders = db.collection('wholesale_orders');
-  const { data } = await orders.where({ _openid: openid, orderNo }).field({ _id: true }).limit(2).get();
+  const { data } = await orders.where({ _openid: openid, orderNo: db.command.in(orderNumberValues(orderNo)) }).field({ _id: true }).limit(2).get();
   if (data.length !== 1) throw new CheckoutError('订单不存在或订单号异常');
 
   return db.runTransaction(async transaction => {

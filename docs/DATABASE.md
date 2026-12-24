@@ -109,6 +109,9 @@ npm run db:migrate
 | `rightsReasons` | 按售后场景分组的字典，值为原因列表，可用 `default` 作为默认列表 | 售后原因。组 1 为已收货，组 2 为未收货，支持通用组 `default`。原因采用 `{id, desc}` |
 | `deliveryCompanies` | `{ code, name }` 对象数组 | 退货物流公司。公司代码用于关联，应保持稳定 |
 | `payment_config` | 支付总开关及定金规则，字段见 [支付与收款](BUSINESS.md#3-支付与收款) | 后台可保存定金比例和金额草稿。服务端固定线下付款开启、微信付款与定金关闭。单个商品的付款方式维护在商品管理 |
+| `shipping` | `mode`（`promo_free` 默认 / `rule`）、`promoLabel`（默认 `开业活动免运费`，最多 24 字）、`baseFee`（分，默认 1500）、`freeAmountThreshold`（分，0 关闭，默认 15000）、`freeQtyThreshold`（件，0 关闭，默认 5）、`freeQtySpuIds`（指定计入满件免运的商品 ID 数组，空则全店计入）、`deliveryRegions`（允许配送/免运地区关键词数组，空则不限地区）、`outOfRegionPolicy`（`charge` 默认 / `block`） | 运费配置。后台「店铺设置 → 运费配置」维护（`wholesale_admin/settings.js`）；小程序结算预览与 `wholesale_order/shipping.js` 建单事务共用同一语义核算 `freightFee`、`freightLabel`、`paymentAmount = totalAmount + freightFee` |
+
+`wholesale_promotions` 存储首页轮播图及「立即订货」跳转的专场数据（`_id` 为 `"0"` 全站商品 / `"1"` 商用洗涤 / `"2"` 餐饮耗材），通过管理云函数 `promotions.list` 与 `promotions.save` 维护商品展示顺序与快照。
 
 `businessTime`、`refundReasons`、`returnReasons` 是历史读取来源。优先读取 `customerService` 和 `rightsReasons`，缺少相应配置时分别读取旧客服配置及旧原因列表。后台保存统一写当前业务键，保留历史记录。新增的 `rightsReasons`、`deliveryCompanies` 或 `payment_config` 在管理员首次保存时才创建，`_id` 固定为业务键。并发首次保存由文档 ID 防重；编辑现有记录时比对原始版本。
 
@@ -134,6 +137,10 @@ npm run db:migrate
 
 缺少分类值、分类值为 null 或空字符串的在售商品可从「未分类商品」进入浏览。该入口通过现有商品集合查询生成。
 
+商家后台把商品改到非空主分类时，与分类树编辑（含单删、批删）在各自事务内先写同一份 `wholesale_categories/tree` 的可选字符串字段 `referenceWriteToken`，取得文档写锁或触发写冲突。商品随后从事务内的树校验目标 ID；删除持锁时通过普通查询检查已提交的 `categoryId` / `categoryIds` 引用，不依赖事务内的 `where()`。业务拒绝回滚标记及其他写入。标记不含业务信息，不计入分类树版本；首次成功写入自动生成，不需回填。
+
+上线前应在非生产 PGDoc 环境使用两次独立请求验证双向竞争、引用查询的提交可见性、历史数组引用匹配与失败回滚。切换期间不可让绕开协议的旧版本仍处理分类写入。控制台直写及历史归类、服饰归并脚本不参与协议；如需另行授权执行，须与后台分类编辑及商品归类写入隔离，不得并发。
+
 2026-12-08 已在当前环境执行现有商品归类。通过 `npm run db:classify-existing` 预览，确认后加 `-- --apply` 写入，运行时提供 `WHOLESALE_DATABASE_ENV_ID` 和服务端凭证。脚本使用与订单云函数相同版本的 Node SDK，按现有商品完整标题匹配，并只补写空分类。此批已回读 27 件记录，包括短袖 4 件、餐具 6 件、连衣裙 3 件、卫衣 3 件、午休毯 5 件、电视盒子 3 件、耳机 3 件。
 
 同款商品可通过 `wholesale_goods.categoryIds` 补充可展示的分类 ID。2026-12-08 使用 `npm run db:merge-apparel` 完成服饰归并。原有女装、男装栏目各展示短袖和卫衣，女装还展示连衣裙。男女两边的短袖、卫衣引用相同商品记录及库存。
@@ -148,7 +155,7 @@ npm run db:migrate
 
 ## 商品和订单归档
 
-商品新增为单 SKU、线下付款、默认下架。商品删除将 `isPutOnSale` 设为 0 并标记 `archivedByMerchant: true`。已完成或已取消的订单可以通过同一标记移出商家列表。两种归档都保留原始记录，历史文档缺少标记时照常显示，无需回填。
+商品新增支持 1 至 5 个 SKU，默认下架并使用线下付款。命名规格共用 `specList` 中一组「规格」，每条 `skuList` 通过 `specInfo` 引用对应规格值，保存整数分 `price` 和销售单位库存 `stockQuantity`。商品最低和最高售价取各 SKU 的初始售价。商品删除将 `isPutOnSale` 设为 0 并标记 `archivedByMerchant: true`。已完成或已取消的订单可以通过同一标记移出商家列表。两种归档都保留原始记录，历史文档缺少标记时照常显示，无需回填。
 
 商家确认接单时记录 `merchantConfirmedAt`，兼容现有状态码 10，并将显示名称从「待商家确认」更新为「待发货」。确认与归档通过管理云函数事务写入，不改动货款和库存。
 
@@ -163,8 +170,39 @@ npm run db:migrate
 
 沿用 `wholesale_orders`。未确认、未收款的新版线下订单可由客户本人直接取消，订单事务内释放库存。已确认但未出配送的订单写入 `cancelRequest`，含 `status`、`reason`、`requestedAt`，审核后追加 `reviewedAt` 及可选 `reviewReason`。待审核时禁止配货和开始送货；批准取消同事务释放库存。审核比对申请时间，避免旧申请页面审批新申请。商家完成配货后可点击「开始送货」，写状态码 40 及「送货中」，不需要物流公司或运单号。历史物流字段继续可读。
 
-首页配置 `home.value.defaultTabKey` 指定小程序冷启动时选中的栏目，类型与 `tabList[].key` 一致。仅接受已有栏目键；可清空为 `null` 恢复旧规则（优先夏日防晒，否则第一个栏目）。改名与排序保持键和默认归属。下拉刷新时优先保留用户已选栏目。无需新增集合或回填旧文档。
+首页配置 `home.value.defaultTabKey` 指定小程序冷启动时选中的栏目，类型与 `tabList[].key` 一致。仅接受更新后栏目列表中的已有键；可清空为 `null` 恢复旧规则（优先夏日防晒，否则第一个栏目）。`settings.save` 支持首页栏目新增（自动生成 `tab_*` 稳定唯一键）、删除（至少保留 1 个栏目）、改名和排序，并保留原栏目上的 `includeUnassigned`、`allProducts` 等历史字段。下拉刷新及返回首页时优先保留用户已选栏目（当前栏目被删时自动回退）。无需新增集合或回填旧文档。
 
 ### 商品搜索别名
 
 `wholesale_goods.searchAliases` 是可选的公开搜索字段，存为按换行分隔的文本。商家通过商品详情编辑，每行一个别名，最多 20 个，每个最多 40 字。服务端去掉首尾空格和重复项。小程序直读数据库搜索，每个查询词可匹配商品名或任一搜索别名，多词仍需同时匹配。旧商品无需回填；未配置别名时继续按商品名搜索。此字段不放内部备注或隐私数据，无需新增集合。
+
+## SKU 阶梯价的存储与部署
+
+| 位置 | 新字段和访问要求 |
+|---|---|
+| `wholesale_goods` | 可选 `pricingRevision` 是随机版本号。原 SKU 售价及 `minSalePrice`、`maxSalePrice` 投影为散客 1 件价。使用 PGDoc 基础权限「仅可读」(READONLY)，客户端无写权限。公开文档只保存可公开数据。 |
+| `wholesale_pricing_rules` | 以商品文档 `_id` 为主键，写入 `{ revision, rows }`。行格式为 `{ role, minimum, prices: [{ id, price }] }`，`id` 对应当前 SKU 编号。使用基础权限「无权限」(ADMINONLY)，普通小程序及 Web SDK 客户端均不能直接读写。 |
+| `wholesale_pricing_roles` | 以微信 OPENID 的 SHA-256 十六进制摘要为主键，写入 `{ role, updatedBy, updatedAt, label?, lastOrderNo? }`（`label` 为最多 40 字客户备注，`lastOrderNo` 为通过订单分配时记录的最近订单号）。角色值为 `retail` 或稳定自定义 ID，兼容旧 `largeCustomer`。同集合 `catalog` 文档存 `{ roles: [{ id, name }] }`，上限 100，名称 1–24 字。使用基础权限「无权限」(ADMINONLY)。 |
+| `wholesale_orders`、`wholesale_admins` | 保持 ADMINONLY。历史订单入口从服务端订单读取可信 `_openid`。管理员身份独立核对 `wholesale_admins`，客户角色不参与授权。 |
+
+在商家后台「商品管理」打开「管理客户定价角色」创建或改名。角色 ID 由服务端生成，改名后账号分配和商品价格继续引用同一个 ID。打开商品详情，先保留散客 1 件档，再为各角色添加起批量和每个 SKU 的明确单价（整数分）。同一个商品的所选 SKU 按销售单位合计，每个角色与起批量组合唯一。已有商品没有 `pricingRevision` 时沿用现价，无需回填。
+
+客户首次下单前可在小程序「我的」生成 15 分钟有效的一次性授权码。签发接口 `wholesale_order/pricing.reference` 只用 `getWXContext().OPENID`，返回随机码及到期时间。私有角色集合只以 `ref_<授权码 SHA-256>` 为键存客户摘要、到期时间及可选核销时间，签发不写客户授予记录。商家从已确认的联系方式取得授权码，在角色面板核对当前角色后确认分配，服务端同一事务写入映射并核销。历史订单详情也可分配。选「散客」撤回角色；无赋权记录也按散客处理。过期码不能使用，过期记录的例行清理待运维确认，应用不自动删除。
+
+用户报价以可信微信身份查询，只返回本人针对所请求商品的有效起批量、SKU 编号和单价。管理员保存规则和散客公开价投影使用同一事务，订单事务重新读取角色、规则和库存后保存成交价。兼容已存 `largeCustomer` 授权与商品档位，仅在已有记录的后台编辑器显示旧标识，不再提供新授权或为其他商品新增该角色，无需迁移或删除数据。
+
+后续上线顺序须单独授权：
+
+1. 确认小程序本地指向的当前生产环境 `content-caterpillar-d0bmec1b4989` 与目标商家站点、云函数环境一致，确认目标已使用 PGDoc。当前环境见 [环境说明](ENVIRONMENTS.md)。通过控制台确认上述基础权限；集合已存在时不得重复初始化或覆盖。验证普通微信和 Web 账号无法直读直写私有集合，且无法直接修改商品、订单或管理员授权。PGDoc 不依赖 CUSTOM 表达式保护私有字段。
+2. 核对两个函数的 `TCB_ENV`、服务端 API Key 及必要数据库权限。先部署 `wholesale_order`，核对本人报价、微信授权码签发和建单、再部署 `wholesale_admin`，验收跨集合事务、缺失文档读取、保存冲突及权限拒绝。两份 `pricing-rules.js` 随各函数独立打包，修改时同步，离线测试会检查一致性。
+3. 更新并验证小程序和商家站点后，才为实际商品配置规则。用两个真实微信账号验证跨账号隔离、授权码过期与并发核销、首单前分配及改名、详情、跨 SKU 勾选、结算与成交快照，再核对撤回和库存。旧版小程序仍显示公开价，服务端会拒绝金额不符的旧版提交。启用规则后应保留支持阶梯价的订单函数版本。
+
+依赖沿用 Node SDK `4.2.0` 与订单函数微信 SDK `5.0.1-beta.1`，无新增依赖。权限、缺失文档返回、事务冲突重试及真机流程尚未在目标环境验证。
+
+本地验收使用 `node --test specs/merchant-backend/sku-pricing.test.cjs`。已有多 SKU 商品和商家后台新建的多 SKU 商品均可在详情中配置阶梯价。
+
+## 商品编号与订单号
+- 新商品公开编号 `spuId` 为 8 位数字字符串，例如 `10000001`；文档 `_id` 和 SKU 内部 ID 保持独立。新订单公开 `orderNo` 为以 `9` 开头的 18 位纯数字字符串，由订单幂等键经过独立 SHA-256 域散列再映射到数字区间，不含日期或顺序信息。订单文档 `_id` 仍用微信用户和提交编号生成的幂等键。所有公开编号按字符串处理，不转为 JavaScript Number。历史订单号（包括短暂使用的 `DM` 编号）不改写，同一次成功提交的重试返回原订单号。
+- `wholesale_number_sequences` 权限为「无权限」(ADMINONLY)。`goods` 计数器继续在商品编号分配中使用，编号分配和商品写入在同一事务内。首次上线前核对现有商品公开编号后初始化缺失的 `goods` 文档 `{ "last": 10000000 }`，已存在的计数器不得重置或覆盖。`orders` 计数器仅为历史兼容保留，新订单不再读取或更新它，也不依赖它存在。
+- 部署订单函数后验证真实 PGDoc 的事务冲突处理、并发订单号不重复、重复建单不扣两次库存及按新旧编号查单。回滚到旧版订单函数前，必须核对并修正历史 `orders` 计数器，否则旧版可能生成重复编号；不得直接清除计数器。
+- 历史记录：旧环境 `quixotic-lemming-d9e3ynpf934570b` 曾于 2026-12-18 核对现有 29 条商品未占用 `10000000+` 号段后，创建 `wholesale_number_sequences` 并初始化 `goods`（`last: 10000000`）与 `orders`（`date: "00000000", last: 0`）。旧环境现已停用；新环境的计数器必须按当前实际数据单独核对，不能用本条历史记录推定。

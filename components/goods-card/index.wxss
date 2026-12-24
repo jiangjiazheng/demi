@@ -2,10 +2,11 @@
   box-sizing: border-box;
   font-size: 24rpx;
   height: 100%;
-  border: 1rpx solid #ebe8e4;
-  border-radius: 20rpx;
+  border: 1rpx solid #e8eef5;
+  border-radius: 24rpx;
   overflow: hidden;
-  background: #fff;
+  background: #ffffff;
+  box-shadow: 0 4rpx 16rpx rgba(19, 78, 122, 0.05);
 }
 
 .goods-card__main {
@@ -24,7 +25,7 @@
   position: relative;
   width: 100%;
   aspect-ratio: 1;
-  background: #f7f5f2;
+  background: #f5f7fa;
 }
 
 .goods-card__thumb:empty {
@@ -44,7 +45,7 @@
   width: 100%;
   display: flex;
   flex: 1 1 auto;
-  background: #fff;
+  background: #ffffff;
   padding: 18rpx 18rpx 20rpx;
   flex-direction: column;
 }
@@ -59,8 +60,8 @@
 .goods-card__title {
   flex-shrink: 0;
   font-size: 28rpx;
-  color: #23211f;
-  font-weight: 500;
+  color: #1a2233;
+  font-weight: 600;
   display: -webkit-box;
   height: 72rpx;
   -webkit-box-orient: vertical;
@@ -74,23 +75,34 @@
   display: flex;
   flex-direction: row;
   flex-wrap: wrap;
-  margin: 8rpx 0 0 0;
+  margin: 10rpx 0 0 0;
 }
 
 .goods-card__tag {
-  color: #c83b19;
-  background: transparent;
+  color: #134e7a;
+  background: #eaf3fa;
   font-size: 20rpx;
-  border: 1rpx solid #fa4126;
-  padding: 0 8rpx;
-  border-radius: 16rpx;
-  line-height: 30rpx;
+  border: none;
+  padding: 2rpx 10rpx;
+  border-radius: 8rpx;
+  line-height: 28rpx;
   margin: 0 8rpx 8rpx 0;
   display: block;
   overflow: hidden;
   white-space: nowrap;
   word-break: keep-all;
   text-overflow: ellipsis;
+}
+
+.goods-card__tag--spec {
+  color: #134e7a;
+  background: #eaf3fa;
+}
+
+.goods-card__tag--points {
+  color: #c8431b;
+  background: #fff4ee;
+  border: 1rpx solid #ffd7c2;
 }
 
 .goods-card__down {
@@ -106,20 +118,24 @@
 
 .goods-card__origin-price {
   white-space: nowrap;
-  font-weight: 700;
+  font-weight: 500;
   order: 2;
-  color: #716d67;
-  font-size: 24rpx;
-  margin: 0 0 0 8rpx;
+  color: #99a6b5;
+  font-size: 22rpx;
+  margin: 0 0 0 6rpx;
 }
 
 .goods-card__add-cart {
   order: 3;
   flex: 0 0 auto;
   margin-left: auto;
-  padding: 6rpx;
+  width: 52rpx;
+  height: 52rpx;
   border-radius: 50%;
-  background: #fff1eb;
+  background: #f54a1c;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .spec-for-price {
@@ -127,7 +143,7 @@
   white-space: nowrap;
   font-weight: 700;
   order: 1;
-  color: #c83b19;
+  color: #f54a1c;
   margin: 0;
 }
 

@@ -1,47 +1,62 @@
-/* 主题定制 */
+/* 主题定制：德米优供 - 清爽实业仓配批发风 */
+page {
+  --dm-brand: #134e7a;
+  --dm-brand-soft: #eaf3fa;
+  --dm-accent: #f54a1c;
+  --dm-accent-soft: #fff4ee;
+  --dm-accent-border: #ffd7c2;
+  --dm-bg: #f5f7fa;
+  --dm-card: #ffffff;
+  --dm-text: #1a2233;
+  --dm-text-sub: #5c6b7e;
+  --dm-text-muted: #99a6b5;
+  background-color: var(--dm-bg);
+  color: var(--dm-text);
+}
+
 .t-input {
-  --td-input-placeholder-text-color: #bbbbbb;
-  --td-input-text-color: #333333;
+  --td-input-placeholder-text-color: #99a6b5;
+  --td-input-text-color: #1a2233;
 }
 
 .t-tab-bar {
-  --td-tab-bar-color: #bbb;
-  --td-tab-bar-active-color: #333;
+  --td-tab-bar-color: #8c9bab;
+  --td-tab-bar-active-color: #134e7a;
 }
 
 .t-cascader {
-  --td-cascader-active-color: #fa4126;
+  --td-cascader-active-color: #f54a1c;
 }
 
 .t-switch {
-  --td-switch-checked-color: #34c759;
+  --td-switch-checked-color: #134e7a;
 }
 
 .t-button {
   --td-button-font-weight: 500;
   --td-button-medium-font-size: 32rpx;
   --td-button-default-color: #fff;
-  --td-button-default-bg-color: #fa4126;
-  --td-button-default-border-color: #fa4126;
+  --td-button-default-bg-color: #f54a1c;
+  --td-button-default-border-color: #f54a1c;
   --td-button-default-disabled-color: #fff;
   --td-button-default-disabled-bg: #cccccc;
   --td-button-default-disabled-border-color: #cccccc;
-  --td-button-default-active-bg-color: #fa4126;
-  --td-button-default-active-border-color: #fa4126;
+  --td-button-default-active-bg-color: #d93e15;
+  --td-button-default-active-border-color: #d93e15;
 }
 
 .t-textarea {
-  --td-textarea-placeholder-color: #bbb;
+  --td-textarea-placeholder-color: #99a6b5;
 }
 
 .t-checkbox {
-  --td-checkbox-icon-checked-color: #fa4126;
+  --td-checkbox-icon-checked-color: #134e7a;
 }
 
 .dialog__button-confirm {
-  color: #fa4126 !important;
+  color: #f54a1c !important;
 }
 
 .dialog__button-cancel {
-  color: #aeb3b7 !important;
+  color: #8c9bab !important;
 }

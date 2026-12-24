@@ -1,6 +1,7 @@
 import { OrderStatus } from '../config';
 import { fetchOrders, fetchOrdersCount } from '../../../services/order/orderList';
 import { cosThumb } from '../../../utils/util';
+import { groupOrderGoodsByStore } from '../store-groups';
 
 Page({
   page: {
@@ -50,14 +51,9 @@ Page({
 
   onPullDownRefresh_() {
     this.setData({ pullDownRefreshing: true });
-    this.refreshList(this.data.curTab)
-      .then(() => {
-        this.setData({ pullDownRefreshing: false });
-      })
-      .catch((err) => {
-        this.setData({ pullDownRefreshing: false });
-        Promise.reject(err);
-      });
+    return this.refreshList(this.data.curTab).finally(() => {
+      this.setData({ pullDownRefreshing: false });
+    });
   },
 
   init(status) {
@@ -68,69 +64,71 @@ Page({
     this.refreshList(status);
   },
 
-  getOrderList(statusCode = -1, reset = false) {
-    const params = {
-      parameter: {
-        pageSize: this.page.size,
-        pageNum: this.page.num,
-      },
-    };
-    if (statusCode !== -1) params.parameter.orderStatus = statusCode;
+  async getOrderList(statusCode = -1) {
+    const requestId = (this.orderListRequestId || 0) + 1;
+    this.orderListRequestId = requestId;
+    const pageNum = this.page.num;
+    const parameter = { pageSize: this.page.size, pageNum };
+    if (statusCode !== -1) parameter.orderStatus = statusCode;
     this.setData({ listLoading: 1 });
-    return fetchOrders(params)
-      .then((res) => {
-        this.page.num++;
-        let orderList = [];
-        if (res && res.data && res.data.orders) {
-          orderList = (res.data.orders || []).map((order) => {
-            return {
-              id: order.orderId,
-              orderNo: order.orderNo,
-              parentOrderNo: order.parentOrderNo,
-              storeId: order.storeId,
-              storeName: order.storeName,
-              status: order.orderStatus,
-              statusDesc: order.orderStatusName,
-              amount: order.paymentAmount,
-              totalAmount: order.totalAmount,
-              logisticsNo: order.logisticsVO.logisticsNo,
-              createTime: order.createTime,
-              goodsList: (order.orderItemVOs || []).map((goods) => ({
-                id: goods.id,
-                thumb: cosThumb(goods.goodsPictureUrl, 70),
-                title: goods.goodsName,
-                skuId: goods.skuId,
-                spuId: goods.spuId,
-                specs: (goods.specifications || []).map((spec) => spec.specValue),
-                price: goods.tagPrice ? goods.tagPrice : goods.actualPrice,
-                num: goods.buyQuantity,
-                titlePrefixTags: goods.tagText ? [{ text: goods.tagText }] : [],
-              })),
-              buttons: order.buttonVOs || [],
-              groupInfoVo: order.groupInfoVo,
-              freightFee: order.freightFee,
-            };
-          });
-        }
-        return new Promise((resolve) => {
-          if (reset) {
-            this.setData({ orderList: [] }, () => resolve());
-          } else resolve();
-        }).then(() => {
-          this.setData({
-            orderList: this.data.orderList.concat(orderList),
-            listLoading: orderList.length > 0 ? 0 : 2,
-          });
-        });
-      })
-      .catch((err) => {
-        this.setData({ listLoading: 3 });
-        return Promise.reject(err);
+    try {
+      const { data } = await fetchOrders({ parameter });
+      if (requestId !== this.orderListRequestId) return;
+      const orderList = data.orders.map((order) => {
+        const goodsList = (order.orderItemVOs || []).map((goods, index) => ({
+          id: goods.id ?? goods.skuId,
+          originalIndex: index,
+          thumb: goods.goodsPictureUrl ? cosThumb(goods.goodsPictureUrl, 70) : '',
+          title: goods.goodsName,
+          skuId: goods.skuId,
+          spuId: goods.spuId,
+          storeId: goods.storeId,
+          storeName: goods.storeName,
+          specs: (goods.specifications || []).map((spec) => spec.specValue),
+          price: goods.tagPrice || goods.actualPrice,
+          num: goods.buyQuantity,
+          titlePrefixTags: goods.tagText ? [{ text: goods.tagText }] : [],
+        }));
+        const { isMultiStore, storeGroups, headerStoreName } = groupOrderGoodsByStore(
+          goodsList,
+          order.storeId,
+          order.storeName,
+        );
+        return {
+          id: order.orderId ?? order.orderNo,
+          orderNo: order.orderNo,
+          parentOrderNo: order.parentOrderNo,
+          storeId: order.storeId,
+          storeName: headerStoreName,
+          isMultiStore,
+          storeGroups,
+          status: order.orderStatus,
+          statusDesc: order.orderStatusName,
+          amount: Number(order.payStatus) === 2 ? (order.paidAmount ?? order.paymentAmount) : order.paymentAmount,
+          amountLabel: order.paymentMethod === 'offline' && Number(order.payStatus) !== 2 ? '应付' : '实付',
+          totalAmount: order.totalAmount,
+          logisticsNo: order.logisticsVO?.logisticsNo,
+          createTime: order.createTime,
+          goodsList,
+          buttons: order.buttonVOs || [],
+          groupInfoVo: order.groupInfoVo,
+          freightFee: order.freightFee,
+        };
       });
+      const next = this.data.orderList.concat(orderList);
+      this.page.num = pageNum + 1;
+      this.setData({
+        orderList: next,
+        listLoading: !orderList.length || next.length >= (data.totalCount ?? Infinity) ? 2 : 0,
+      });
+    } catch (error) {
+      if (requestId !== this.orderListRequestId) return;
+      this.setData({ listLoading: 3 });
+    }
   },
 
   onReTryLoad() {
-    this.getOrderList(this.data.curTab);
+    if (this.data.listLoading === 3) this.getOrderList(this.data.curTab);
   },
 
   onTabChange(e) {
@@ -162,7 +160,7 @@ Page({
     };
     this.setData({ curTab: status, orderList: [] });
 
-    return Promise.all([this.getOrderList(status, true), this.getOrdersCount()]);
+    return Promise.all([this.getOrderList(status), this.getOrdersCount().catch(() => {})]);
   },
 
   onRefresh() {
@@ -173,7 +171,7 @@ Page({
     const { order } = e.currentTarget.dataset;
     this.setData({ backRefresh: true });
     wx.navigateTo({
-      url: `/pages/order/order-detail/index?orderNo=${order.orderNo}`,
+      url: `/pages/order/order-detail/index?orderNo=${encodeURIComponent(order.orderNo)}`,
     });
   },
 });

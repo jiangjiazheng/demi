@@ -1,9 +1,13 @@
+import { dataSource } from '../../../../config/data-source';
 import { config } from '../../../../config/index';
 import { request } from '../../../../services/_utils/request';
 import { dispatchConfirmReceived } from '../../../../services/order/applyService';
 import Toast from 'tdesign-miniprogram/toast/index';
 import Dialog from 'tdesign-miniprogram/dialog/index';
 import { OrderButtonTypes } from '../../config';
+
+const isCloud = !config.useMock && dataSource.mode === 'cloud';
+const unavailable = new Set([OrderButtonTypes.PAY, OrderButtonTypes.APPLY_REFUND, OrderButtonTypes.COMMENT]);
 
 Component({
   options: {
@@ -19,14 +23,14 @@ Component({
           this.setData({
             buttons: {
               left: [],
-              right: (goods.buttons || []).filter((b) => b.type == OrderButtonTypes.APPLY_REFUND),
+              right: isCloud ? [] : (goods.buttons || []).filter((b) => b.type == OrderButtonTypes.APPLY_REFUND),
             },
           });
           return;
         }
         // 订单的button bar 不显示申请售后按钮
         const buttonsRight = (order.buttons || [])
-          // .filter((b) => b.type !== OrderButtonTypes.APPLY_REFUND)
+          .filter((b) => !isCloud || !unavailable.has(Number(b.type)))
           .map((button) => {
             //邀请好友拼团按钮
             if (button.type === OrderButtonTypes.INVITE_GROUPON && order.groupInfoVo) {
@@ -52,15 +56,9 @@ Component({
             }
             return button;
           });
-        // 删除订单按钮单独挪到左侧
-        const deleteBtnIndex = buttonsRight.findIndex((b) => b.type === OrderButtonTypes.DELETE);
-        let buttonsLeft = [];
-        if (deleteBtnIndex > -1) {
-          buttonsLeft = buttonsRight.splice(deleteBtnIndex, 1);
-        }
         this.setData({
           buttons: {
-            left: buttonsLeft,
+            left: [],
             right: buttonsRight,
           },
         });
@@ -140,8 +138,8 @@ Component({
 
     onDelete() {
       if (config.useMock) return;
-      Dialog.confirm({ content: '从我的订单列表中移除这条记录？', confirmBtn: '确定', cancelBtn: '取消' })
-        .then(() => this.saveOrderAction('deleteOrder', '订单已从列表移除'))
+      Dialog.confirm({ content: '确认删除这条订单记录？', confirmBtn: '确定', cancelBtn: '取消' })
+        .then(() => this.saveOrderAction('deleteOrder', '订单已删除'))
         .catch(() => {});
     },
 

@@ -1,4 +1,5 @@
-import { cartItems, fetchCartGroupData, getSkuCartItem, updateCart } from '../../../services/cart/cart';
+import { skuTierPrice } from '../../../services/good/sku-pricing';
+import { cartCount, fetchCartGroupData, getSkuCartItem, updateCart } from '../../../services/cart/cart';
 import Toast from 'tdesign-miniprogram/toast/index';
 import { fetchGood } from '../../../services/good/fetchGood';
 import { fetchActivityList } from '../../../services/activity/fetchActivityList';
@@ -19,6 +20,110 @@ const obj2Params = (obj = {}, encode = false) => {
 
   return result.join('&');
 };
+
+function formatYuanText(cents) {
+  const value = Number(cents);
+  if (!Number.isSafeInteger(value)) return '0';
+  const yuan = value / 100;
+  return Number.isInteger(yuan) ? String(yuan) : yuan.toFixed(2);
+}
+
+function inferUnitLabel(specText) {
+  const text = String(specText || '');
+  if (text.includes('箱') || text.includes('整件')) return '箱';
+  if (text.includes('桶')) return '桶';
+  if (text.includes('瓶')) return '瓶';
+  if (text.includes('包')) return '包';
+  if (text.includes('卷')) return '卷';
+  return '件';
+}
+
+function getSkuSpecLabel(sku, specList) {
+  if (!sku || !Array.isArray(sku.specInfo) || !sku.specInfo.length) return '';
+  return sku.specInfo
+    .map((spec) => {
+      const group = (specList || []).find((entry) => String(entry.specId) === String(spec.specId));
+      const val = group?.specValueList?.find((entry) => String(entry.specValueId) === String(spec.specValueId));
+      return spec.specValue || val?.specValue || '';
+    })
+    .filter(Boolean)
+    .join(' ');
+}
+
+function buildDisplayTiers(pricingTiers, skuId, buyNum, unit = '件') {
+  if (!Array.isArray(pricingTiers) || pricingTiers.length < 2 || skuId == null) return [];
+  const count = Math.max(1, Number(buyNum) || 1);
+  const rawAscending = [...pricingTiers]
+    .sort((a, b) => a.minimum - b.minimum)
+    .map((tier) => ({
+      minimum: Number(tier.minimum),
+      price: tier.prices?.find((p) => String(p.id) === String(skuId))?.price,
+    }))
+    .filter((tier) => Number.isSafeInteger(tier.minimum) && tier.minimum >= 1 && Number.isSafeInteger(tier.price));
+  // 折叠相邻同价档位，避免出现 "1-4件 ¥10 | 5件起批 ¥10/件"
+  const ascending = [];
+  rawAscending.forEach((tier) => {
+    const prev = ascending[ascending.length - 1];
+    if (!prev || prev.price !== tier.price) ascending.push(tier);
+  });
+  if (ascending.length < 2) return [];
+  let activeIndex = 0;
+  ascending.forEach((tier, index) => {
+    if (tier.minimum <= count) activeIndex = index;
+  });
+  return ascending.map((tier, index) => {
+    const next = ascending[index + 1];
+    const rangeText = next
+      ? (next.minimum - 1 > tier.minimum ? `${tier.minimum}-${next.minimum - 1}${unit}` : `${tier.minimum}${unit}`)
+      : `${tier.minimum}${unit}起批`;
+    return {
+      minimum: tier.minimum,
+      rangeText,
+      price: tier.price,
+      priceText: formatYuanText(tier.price),
+      active: index === activeIndex,
+    };
+  });
+}
+
+function buildSkuTierRows(pricingTiers, skuArray, specList, selectedSkuId, buyNum, tierPricingMode) {
+  if (!Array.isArray(skuArray) || skuArray.length < 2 || skuArray.length > 3) return [];
+  if (!Array.isArray(pricingTiers) || !pricingTiers.length) return [];
+  const rows = skuArray.map((sku) => {
+    const specLabel = getSkuSpecLabel(sku, specList) || '默认规格';
+    const unit = inferUnitLabel(specLabel);
+    const tiers = buildDisplayTiers(pricingTiers, sku.skuId, buyNum, unit);
+    const basePrice = skuTierPrice(pricingTiers, sku.skuId, 1) ?? sku.price;
+    return {
+      skuId: sku.skuId,
+      specLabel,
+      unit,
+      active: selectedSkuId != null && String(selectedSkuId) === String(sku.skuId),
+      basePriceText: formatYuanText(basePrice),
+      tiers,
+    };
+  });
+  const isPerSku = tierPricingMode === 'per_sku';
+  const hasAnyTier = rows.some((row) => row.tiers.length > 1);
+  const hasDistinctBase = new Set(rows.map((row) => row.basePriceText)).size > 1;
+  if (!isPerSku && !(hasAnyTier && hasDistinctBase)) return [];
+  return rows;
+}
+
+function formatPointsHint(skuArray, selectedSkuId) {
+  if (selectedSkuId != null) {
+    const matched = skuArray.find((sku) => String(sku.skuId) === String(selectedSkuId));
+    const pts = matched ? Math.max(0, Math.floor(Number(matched.pointsPerUnit) || 0)) : 0;
+    return pts > 0 ? `买 1 件赠 ${pts} 积分（完成后发放）` : '';
+  }
+  const skuPts = skuArray.map((sku) => sku.pointsPerUnit).filter((v) => v > 0);
+  const minPts = skuPts.length ? Math.min(...skuPts) : 0;
+  const maxPts = skuPts.length ? Math.max(...skuPts) : 0;
+  if (maxPts <= 0) return '';
+  return minPts === maxPts
+    ? `买 1 件赠 ${maxPts} 积分（完成后发放）`
+    : `买 1 件赠 ${minPts}~${maxPts} 积分（按规格，完成后发放）`;
+}
 
 Page({
   data: {
@@ -87,6 +192,9 @@ Page({
     duration: 500,
     interval: 5000,
     soldNum: 0, // 已售数量
+    pointsHintText: '',
+    displayTiers: [],
+    loadErrorMessage: '',
   },
 
   handlePopupHide() {
@@ -158,10 +266,26 @@ Page({
         && String(selectedSku[spec.specId]) === String(spec.specValueId)),
     );
     this.selectSpecsName(selectedSkuValues.length ? selectedAttrStr : '');
+    const activeSkuId = skuItem?.skuId ?? this.data.skuArray[0]?.skuId;
+    const activeSku = skuItem || this.data.skuArray[0];
+    const activeUnit = inferUnitLabel(getSkuSpecLabel(activeSku, this.data.details.specList));
+    const activePrice = skuTierPrice(this.pricingTiers, activeSkuId, this.data.buyNum) ?? activeSku?.price ?? 0;
     this.setData({
       selectItem: skuItem || null,
-      selectSkuSellsPrice: skuItem?.price || 0,
+      selectSkuSellsPrice: skuTierPrice(this.pricingTiers, skuItem?.skuId, this.data.buyNum) ?? skuItem?.price ?? 0,
+      activePriceText: formatYuanText(activePrice),
+      activeUnit,
       specImg: skuItem?.skuImage || primaryImage,
+      displayTiers: buildDisplayTiers(this.pricingTiers, activeSkuId, this.data.buyNum, activeUnit),
+      skuTierRows: buildSkuTierRows(
+        this.pricingTiers,
+        this.data.skuArray,
+        this.data.details.specList,
+        skuItem?.skuId,
+        this.data.buyNum,
+        this.data.details.tierPricingMode,
+      ),
+      pointsHintText: formatPointsHint(this.data.skuArray, skuItem?.skuId),
     });
   },
 
@@ -202,6 +326,7 @@ Page({
   },
 
   getSelectedCartItem() {
+    if (this.data.pricingPending || this.data.pricingUnavailable) throw new Error('商品报价不可用，请重试');
     const { details, selectItem, isAllSelectedSku, buyNum } = this.data;
     const specs = details.specList || [];
     const sku = specs.length
@@ -214,7 +339,7 @@ Page({
     if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > item.stockQuantity) {
       throw new Error('当前商品库存不足或数量无效');
     }
-    return { ...item, quantity };
+    return { ...item, price: skuTierPrice(this.pricingTiers, sku.skuId, quantity) ?? item.price, quantity };
   },
 
   async addCart() {
@@ -255,9 +380,30 @@ Page({
   },
 
   changeNum(e) {
-    this.setData({
-      buyNum: e.detail.buyNum,
-    });
+    const { buyNum } = e.detail;
+    this.setData({ buyNum });
+    if (this.pricingTiers) {
+      const { details, isAllSelectedSku, selectItem, skuArray } = this.data;
+      const sku = details.specList?.length ? isAllSelectedSku && selectItem : skuArray.find((row) => row.quantity > 0);
+      if (sku) {
+        const unit = inferUnitLabel(getSkuSpecLabel(sku, details.specList));
+        const activePrice = skuTierPrice(this.pricingTiers, sku.skuId, buyNum) ?? sku.price;
+        this.setData({
+          selectSkuSellsPrice: activePrice,
+          activePriceText: formatYuanText(activePrice),
+          activeUnit: unit,
+          displayTiers: buildDisplayTiers(this.pricingTiers, sku.skuId, buyNum, unit),
+          skuTierRows: buildSkuTierRows(
+            this.pricingTiers,
+            skuArray,
+            details.specList,
+            selectItem?.skuId,
+            buyNum,
+            details.tierPricingMode,
+          ),
+        });
+      }
+    }
   },
 
   closePromotionPopup() {
@@ -279,16 +425,27 @@ Page({
     });
   },
 
+  retryPrice() {
+    if (!this.data.pricingPending) this.getDetail(this.data.spuId);
+  },
+
+  goHome() {
+    wx.switchTab({ url: '/pages/home/home' });
+  },
+
   getDetail(spuId) {
+    this.setData({ pricingPending: true, loadErrorMessage: '' });
     return Promise.all([fetchGood(spuId), fetchActivityList().catch(() => [])]).then((res) => {
-      const [details, activityList] = res;
+      const [{ pricingTiers, ...details }, activityList] = res;
+      this.pricingTiers = pricingTiers;
       const skuArray = [];
       const { skuList, primaryImage, isPutOnSale, minSalePrice, maxSalePrice, maxLinePrice, soldNum } = details;
       skuList.forEach((item) => {
         skuArray.push({
           skuId: item.skuId,
           quantity: Number(item.stockInfo?.stockQuantity ?? item.stockQuantity) || 0,
-          price: Number(item.priceInfo?.find((price) => Number(price.priceType) === 1)?.price ?? item.price ?? minSalePrice),
+          price: skuTierPrice(pricingTiers, item.skuId, 1) ?? Number(item.priceInfo?.find((price) => Number(price.priceType) === 1)?.price ?? item.price ?? minSalePrice),
+          pointsPerUnit: Math.max(0, Math.floor(Number(item.pointsPerUnit) || 0)),
           skuImage: item.skuImage || item.image || primaryImage,
           specInfo: item.specInfo,
         });
@@ -300,8 +457,34 @@ Page({
           label: item.activityLadder?.[0]?.label || item.title || '',
         });
       });
+      const selected = details.specList?.length
+        ? skuArray.find((row) => String(row.skuId) === String(this.data.selectItem?.skuId))
+        : skuArray.find((row) => row.quantity > 0);
+      const previewSkuId = selected?.skuId ?? skuArray[0]?.skuId;
+      const previewSku = selected || skuArray[0];
+      const activeUnit = inferUnitLabel(getSkuSpecLabel(previewSku, details.specList));
+      const activePrice = skuTierPrice(pricingTiers, previewSkuId, this.data.buyNum) ?? previewSku?.price ?? minSalePrice;
+      const pointsHintText = formatPointsHint(skuArray, selected?.skuId);
+      const displayTiers = buildDisplayTiers(pricingTiers, previewSkuId, this.data.buyNum, activeUnit);
+      const skuTierRows = buildSkuTierRows(
+        pricingTiers,
+        skuArray,
+        details.specList,
+        selected?.skuId,
+        this.data.buyNum,
+        details.tierPricingMode,
+      );
       this.setData({
         details,
+        hasPricingTiers: Boolean(pricingTiers),
+        pricingPending: false,
+        pricingUnavailable: false,
+        ...(selected ? {
+          selectItem: selected,
+          selectSkuSellsPrice: skuTierPrice(pricingTiers, selected.skuId, this.data.buyNum) ?? selected.price,
+        } : {}),
+        activePriceText: formatYuanText(activePrice),
+        activeUnit,
         activityList,
         isStock: skuArray.some((sku) => sku.quantity > 0),
         maxSalePrice: maxSalePrice ? parseInt(maxSalePrice) : 0,
@@ -311,9 +494,20 @@ Page({
         skuArray: skuArray,
         primaryImage,
         soldout: isPutOnSale === 0,
-        soldNum,
+        pointsHintText,
+        displayTiers,
+        skuTierRows,
+        soldNum: Number(soldNum) || 0,
       });
-    }).catch((error) => wx.showToast({ title: error.message || '商品加载失败', icon: 'none' }));
+    }).catch((error) => {
+      this.pricingTiers = undefined;
+      this.setData({
+        pricingPending: false,
+        pricingUnavailable: true,
+        loadErrorMessage: error?.message || '商品加载失败，请稍后重试',
+      });
+      wx.showToast({ title: error?.message || '商品加载失败', icon: 'none' });
+    });
   },
 
   async getCommentsList(spuId) {
@@ -389,8 +583,12 @@ Page({
   },
 
   onShow() {
-    fetchCartGroupData().then(({ data }) => {
-      this.setData({ cartNum: cartItems(data).reduce((sum, row) => sum + Number(row.quantity), 0) });
+    if (this.detailShown && !this.data.pricingPending && (this.data.hasPricingTiers || this.data.pricingUnavailable)) {
+      this.getDetail(this.data.spuId);
+    }
+    this.detailShown = true;
+    fetchCartGroupData({ previewPrices: false }).then(({ data }) => {
+      this.setData({ cartNum: cartCount(data) });
     }).catch(() => {});
   },
 

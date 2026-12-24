@@ -1,12 +1,16 @@
 import { dataSource } from '../../config/data-source';
 
 import { createCloudDatabaseRequest } from './cloud-database';
+import { withRequestLoading } from './request-loading';
 
 let cloudRequest;
 let initialized = false;
 
 const orderActions = new Map([
   ['fetchOrdersCount', 'count'],
+  ['fetchUserPoints', 'points.summary'],
+  ['uploadAvatar', 'avatar.upload'],
+  ['issuePricingReference', 'pricing.reference'],
   ['dispatchCommitPay', 'create'],
   ['cancelOrder', 'cancel'],
   ['applyCancelOrder', 'applyCancel'],
@@ -31,7 +35,12 @@ async function requestOrder(action, args) {
   return result;
 }
 
-export async function request(operation, ...args) {
+export function request(operation, ...args) {
+  const title = operation === 'dispatchCommitPay' ? '提交订单中…' : undefined;
+  return withRequestLoading(() => performRequest(operation, ...args), title);
+}
+
+async function performRequest(operation, ...args) {
   if (dataSource.mode === 'cloud') {
     if (!wx.cloud) throw new Error('当前微信版本不支持云开发');
     if (!initialized) {

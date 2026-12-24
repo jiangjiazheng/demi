@@ -1,0 +1,34 @@
+<view class="points-page">
+  <view class="points-card {{balance < 0 ? 'points-card--negative' : ''}}">
+    <view class="points-card__label">当前可用积分</view>
+    <view class="points-card__value">{{balance}}</view>
+    <view wx:if="{{balance < 0}}" class="points-card__warn">
+      因订单退货扣回原赠积分，当前积分为负，后续完成订单将自动补足。
+    </view>
+    <view class="points-card__stats">
+      <text>累计获得 {{totalEarned}}</text>
+      <text>累计扣减 {{totalDeducted}}</text>
+    </view>
+  </view>
+
+  <view class="points-section">
+    <view class="points-section__title">积分明细</view>
+    <view wx:if="{{loading}}" />
+    <view wx:elif="{{error}}" class="points-empty">
+      <view>{{error}}</view>
+      <button size="mini" class="points-retry" bindtap="loadPoints">重新加载</button>
+    </view>
+    <view wx:elif="{{!records.length}}" class="points-empty">暂无积分变动记录</view>
+    <view wx:else class="points-list">
+      <view wx:for="{{records}}" wx:key="_id" class="points-item">
+        <view class="points-item__main">
+          <view class="points-item__title">{{item.typeLabel}}</view>
+          <view wx:if="{{item.orderNo}}" class="points-item__sub">订单号：{{item.orderNo}}</view>
+          <view wx:if="{{item.note}}" class="points-item__sub">{{item.note}}</view>
+          <view class="points-item__time">{{item.timeText}} · 变动后余额 {{item.balanceAfter}}</view>
+        </view>
+        <view class="points-item__delta {{item.isPositive ? 'is-plus' : 'is-minus'}}">{{item.deltaText}}</view>
+      </view>
+    </view>
+  </view>
+</view>

@@ -1,3 +1,6 @@
+import { displayProductImage } from '../../common/product-image';
+import { skuTierPrice, skuTierProgress } from '../good/sku-pricing';
+
 export function createCloudDatabaseRequest(db, requestOrder) {
   const _ = db.command;
   const table = (name) => db.collection('wholesale_' + name);
@@ -35,7 +38,7 @@ export function createCloudDatabaseRequest(db, requestOrder) {
 
   async function page(query, number, size, field = '_id', direction = 'asc') {
     const result = [];
-    const ordered = query.orderBy(field, direction);
+    const ordered = field === '_id' ? query.orderBy(field, direction) : query.orderBy(field, direction).orderBy('_id', 'asc');
     for (let offset = 0; offset < size; offset += 20) {
       const limit = Math.min(20, size - offset);
       const { data } = await ordered.skip((number - 1) * size + offset).limit(limit).get();
@@ -94,14 +97,21 @@ export function createCloudDatabaseRequest(db, requestOrder) {
   }
 
   function card(row) {
+    const specTag = String(row.specList?.[0]?.specValueList?.[0]?.specValue || '').trim();
+    const maxPts = (Array.isArray(row.skuList) ? row.skuList : []).reduce((max, sku) => {
+      const pts = Math.floor(Number(sku?.pointsPerUnit) || 0);
+      return pts > max ? pts : max;
+    }, 0);
     return {
       spuId: String(row.spuId ?? row._id),
       title: row.title,
-      thumb: row.primaryImage || row.thumb || '',
+      thumb: displayProductImage(row.primaryImage || row.thumb || ''),
       price: row.minSalePrice ?? row.price,
       originPrice: row.maxLinePrice ?? row.originPrice,
       spuTagList: row.spuTagList || [],
       tags: (row.spuTagList || []).map((tag) => tag.title),
+      specTag,
+      pointsHint: maxPts > 0 ? `赠${maxPts}积分` : '',
     };
   }
 
@@ -181,18 +191,57 @@ export function createCloudDatabaseRequest(db, requestOrder) {
       goodRate: commentCount ? goodCount * 100 / commentCount : 0, uidCount: 0 };
   }
 
+  async function priceSchedules(products, partial = false) {
+    const configured = [...new Map(products.filter(({ pricingRevision }) => pricingRevision != null)
+      .map((goods) => [goods._id, goods])).values()];
+    const schedules = new Map();
+    for (let offset = 0; offset < configured.length; offset += 100) {
+      const batch = configured.slice(offset, offset + 100);
+      let quotes;
+      try {
+        const { data } = await requestOrder('pricing.quote', [batch.map(({ _id }) => _id), partial]);
+        quotes = new Map(data.map((quote) => [quote.id, quote]));
+      } catch (error) {
+        if (!partial) throw error;
+        quotes = new Map();
+      }
+      for (const { _id, pricingRevision } of batch) {
+        const quote = quotes.get(_id);
+        if (quote?.revision === pricingRevision && quote.tiers?.length) {
+          schedules.set(_id, quote.tiers);
+        } else if (partial) {
+          schedules.set(_id, null);
+        } else {
+          fail('商品价格刚刚更新，请刷新重试');
+        }
+      }
+    }
+    return schedules;
+  }
+
+  function applyPrice(item, tiers, count) {
+    if (!tiers) return item;
+    const price = skuTierPrice(tiers, item.skuId, count);
+    if (!Number.isSafeInteger(price) || price < 0) fail('商品阶梯价格配置有误');
+    return { ...item, price };
+  }
+
   function skuItem(goods, skuId) {
     const sku = (goods.skuList || []).find((item) => String(item.skuId) === id(skuId));
     if (!sku) fail('商品规格不存在');
     const price = Number(sku.priceInfo?.find((item) => Number(item.priceType) === 1)?.price ?? sku.price ?? goods.minSalePrice);
     if (!Number.isSafeInteger(price) || price < 0) fail('商品价格配置错误');
-    const thumb = sku.skuImage || sku.image || goods.primaryImage || '';
+    const thumb = displayProductImage(sku.skuImage || sku.image || goods.primaryImage || '');
+    const rawStoreId = String(goods.storeId || '1');
+    const storeName = goods.storeName || '德米';
+    const storeId = storeName === '德米' && ['1', '1000'].includes(rawStoreId) ? '1' : rawStoreId;
     return {
       spuId: String(goods.spuId ?? goods._id), skuId: String(sku.skuId),
       extKey: JSON.stringify([String(goods.spuId ?? goods._id), String(sku.skuId)]),
       title: goods.title, goodsName: goods.title, thumb, primaryImage: thumb,
-      storeId: String(goods.storeId || '1'), storeName: goods.storeName || '德米',
+      storeId, storeName,
       price, stockQuantity: Number(sku.stockInfo?.stockQuantity ?? sku.stockQuantity) || 0,
+      pointsPerUnit: Math.max(0, Math.floor(Number(sku.pointsPerUnit) || 0)),
       specInfo: (sku.specInfo || []).map((spec) => {
         const type = (goods.specList || []).find((entry) => String(entry.specId) === String(spec.specId));
         const value = type?.specValueList?.find((entry) => String(entry.specValueId) === String(spec.specValueId));
@@ -201,9 +250,11 @@ export function createCloudDatabaseRequest(db, requestOrder) {
     };
   }
 
+  const validQuantity = (value) => Number.isSafeInteger(value) && value >= 1 && value <= 9999;
+
   function quantity(value) {
     const result = Number(value);
-    if (!Number.isSafeInteger(result) || result < 1 || result > 9999) fail('购买数量无效');
+    if (!['number', 'string'].includes(typeof value) || !validQuantity(result)) fail('购买数量无效');
     return result;
   }
 
@@ -211,10 +262,17 @@ export function createCloudDatabaseRequest(db, requestOrder) {
 
   async function cartProducts(items) {
     const ids = [...new Set(items.map((item) => String(item.spuId)))];
-    if (!ids.length) return [];
-    const numericIds = ids.filter((item) => /^\d{1,15}$/.test(item)).map(Number);
-    return page(productQuery(_.or([{ spuId: _.in([...ids, ...numericIds]) }, { _id: _.in(ids) }])), 1, 100);
+    const products = new Map();
+    for (let offset = 0; offset < ids.length; offset += 20) {
+      const keys = ids.slice(offset, offset + 20);
+      const numericIds = keys.filter((key) => /^(0|[1-9]\d{0,14})$/.test(key)).map(Number);
+      const rows = await page(productQuery(_.or([{ spuId: _.in([...keys, ...numericIds]) }, { _id: _.in(keys) }])), 1, 100);
+      rows.forEach((row) => products.set(row._id, row));
+    }
+    return [...products.values()];
   }
+
+  const matchesProduct = (goods, spuId) => String(goods.spuId ?? goods._id) === String(spuId) || goods._id === String(spuId);
 
   let cartWrites = Promise.resolve();
 
@@ -260,12 +318,36 @@ export function createCloudDatabaseRequest(db, requestOrder) {
     const isQuantityChange = action === 'add' || action === 'quantity';
     if (!rows.length && !isQuantityChange) return { count: 0 };
 
+    if (action === 'switchSku') {
+      const spuId = id(params.spuId);
+      const oldSkuId = id(params.oldSkuId);
+      const newSkuId = id(params.newSkuId);
+      if (oldSkuId === newSkuId) return { count: items.reduce((sum, item) => sum + item.quantity, 0) };
+      const oldItem = items.find((item) => sameSku(item, { spuId, skuId: oldSkuId }));
+      if (!oldItem) fail('购物车商品不存在');
+      const newSku = { ...skuItem(await product(spuId), newSkuId), spuId };
+      const existingNew = items.find((item) => sameSku(item, newSku));
+      const nextQuantity = quantity((existingNew?.quantity || 0) + Number(oldItem.quantity));
+      if (nextQuantity > newSku.stockQuantity) fail('目标规格库存不足');
+      const next = { ...newSku, quantity: nextQuantity, isSelected: Boolean(existingNew?.isSelected || oldItem.isSelected) };
+      const matchedRows = rows.filter((row) => row.items.some((item) => sameSku(item, oldItem) || sameSku(item, newSku)));
+      const target = matchedRows[0] || rows[0];
+      const updated = target.items.filter((item) => !sameSku(item, oldItem) && !sameSku(item, newSku));
+      updated.push(next);
+      // Write merged result to target first so a partial failure never drops the item.
+      await writeCartItems(target, updated);
+      for (const row of matchedRows.slice(1)) {
+        await writeCartItems(row, row.items.filter((item) => !sameSku(item, oldItem) && !sameSku(item, newSku)));
+      }
+      return { count: mergeCartRows(rows).reduce((sum, item) => sum + item.quantity, 0) };
+    }
+
     if (isQuantityChange) {
-      const sku = skuItem(await product(params.spuId), params.skuId);
+      const sku = { ...skuItem(await product(params.spuId), params.skuId), spuId: id(params.spuId) };
       const previous = items.find((item) => sameSku(item, sku));
       if (!previous && action === 'quantity') fail('购物车商品不存在');
       if (!previous && items.length >= 100) fail('购物车最多可放 100 种规格');
-      const nextQuantity = (action === 'add' ? previous?.quantity || 0 : 0) + quantity(params.quantity);
+      const nextQuantity = quantity((action === 'add' ? previous?.quantity || 0 : 0) + quantity(params.quantity));
       if (nextQuantity > sku.stockQuantity) fail('当前商品库存不足');
       const next = { ...sku, quantity: nextQuantity, isSelected: previous?.isSelected ?? true };
       if (!rows.length) {
@@ -279,25 +361,45 @@ export function createCloudDatabaseRequest(db, requestOrder) {
       const target = matchedRows[0] || rows[0];
       const updated = target.items.filter((item) => !sameSku(item, sku));
       updated.push(next);
-      await writeCartItems(target, updated);
       for (const row of matchedRows.slice(1)) {
         await writeCartItems(row, row.items.filter((item) => !sameSku(item, sku)));
       }
+      await writeCartItems(target, updated);
     } else {
-      const valid = action === 'clearInvalid' ? await cartProducts(items) : [];
+      const bulkSelect = (action === 'selectAll' || action === 'selectStore') && !!params.isSelected;
+      const valid = (action === 'clearInvalid' || bulkSelect) ? await cartProducts(items) : [];
+      const invalidKeys = new Set(action === 'clearInvalid' ? items.filter((item) =>
+        !validQuantity(item.quantity) || !valid.some((goods) => matchesProduct(goods, item.spuId)
+          && (goods.skuList || []).some((sku) => String(sku.skuId) === String(item.skuId)))).map(itemKey) : []);
+      let deleteBatchKeys = null;
+      if (action === 'deleteBatch') {
+        if (!Array.isArray(params.items) || !params.items.length || params.items.length > 100) {
+          fail('请选择要删除的商品');
+        }
+        deleteBatchKeys = new Set(params.items.map((entry) => itemKey({ spuId: id(entry.spuId), skuId: id(entry.skuId) })));
+      }
+      const selectableKeys = new Set(bulkSelect ? items.filter((item) => {
+        const goods = valid.find((entry) => matchesProduct(entry, item.spuId));
+        const skuRecord = goods && (goods.skuList || []).find((sku) => String(sku.skuId) === String(item.skuId));
+        const stock = Number(skuRecord?.stockInfo?.stockQuantity ?? skuRecord?.stockQuantity) || 0;
+        return validQuantity(item.quantity) && stock > 0 && Number(item.quantity) <= stock;
+      }).map(itemKey) : []);
       for (const row of rows) {
         let updated;
         if (action === 'delete') {
           updated = row.items.filter((item) => !sameSku(item, params));
+        } else if (action === 'deleteBatch') {
+          updated = row.items.filter((item) => !deleteBatchKeys.has(itemKey(item)));
         } else if (action === 'clearInvalid') {
-          updated = row.items.filter((item) => valid.some((goods) => String(goods.spuId ?? goods._id) === String(item.spuId)
-            && (goods.skuList || []).some((sku) => String(sku.skuId) === String(item.skuId))));
+          updated = row.items.filter((item) => !invalidKeys.has(itemKey(item)));
         } else {
           updated = row.items.map((item) => {
             const matches = action === 'select'
               ? sameSku(item, params)
               : action === 'selectAll' || String(item.storeId) === String(params.storeId);
-            return matches ? { ...item, isSelected: !!params.isSelected } : item;
+            if (!matches) return item;
+            const nextSelected = bulkSelect ? selectableKeys.has(itemKey(item)) : !!params.isSelected;
+            return item.isSelected === nextSelected ? item : { ...item, isSelected: nextSelected };
           });
         }
         if (updated.length !== row.items.length || updated.some((item, index) => item !== row.items[index])) {
@@ -314,26 +416,85 @@ export function createCloudDatabaseRequest(db, requestOrder) {
     row.items = items;
   }
 
-  async function cart() {
+  function formatYuan(cents) {
+    const num = Number(cents);
+    if (!Number.isFinite(num)) return '0';
+    return (num / 100).toFixed(2).replace(/\.?0+$/, '');
+  }
+
+  function formatTierHintText(hint) {
+    if (!hint) return '';
+    if (hint.status === 'next') {
+      if (hint.currentQuantity > 0) {
+        return `已选${hint.currentQuantity}件，再买${hint.needMore}件享¥${formatYuan(hint.nextPrice)}/件（省¥${formatYuan(hint.savePerUnit)}）`;
+      }
+      return `满${hint.nextMinimum}件享¥${formatYuan(hint.nextPrice)}/件`;
+    }
+    if (hint.status === 'max') {
+      return `已享批发价（每件省¥${formatYuan(hint.savePerUnit)}）`;
+    }
+    return '';
+  }
+
+  function buildAvailableSkus(goods, tiers, count) {
+    return (goods.skuList || []).map((entry) => {
+      const base = skuItem(goods, entry.skuId);
+      const priced = tiers ? applyPrice(base, tiers, count) : base;
+      return {
+        skuId: priced.skuId,
+        specs: priced.specInfo.map((spec) => spec.specValue).filter(Boolean).join(' / ') || '默认规格',
+        price: priced.price,
+        stockQuantity: priced.stockQuantity,
+        thumb: priced.thumb,
+      };
+    });
+  }
+
+  async function cart({ previewPrices = true } = {}) {
     await cartWrites;
     const items = mergeCartRows(await readCartRows());
     const stores = new Map();
     const invalidGoodItems = [];
     const products = await cartProducts(items);
+    const lines = [];
+    const combined = new Map();
     for (const row of items) {
-      const goods = products.find((item) => String(item.spuId ?? item._id) === String(row.spuId));
+      const goods = products.find((item) => matchesProduct(item, row.spuId));
       if (!goods || !(goods.skuList || []).some((sku) => String(sku.skuId) === String(row.skuId))) {
         invalidGoodItems.push(row);
         continue;
       }
-      const item = { ...row, ...skuItem(goods, row.skuId) };
+      const item = { ...row, ...skuItem(goods, row.skuId), spuId: String(row.spuId) };
+      if (!validQuantity(item.quantity)) {
+        invalidGoodItems.push(item);
+        continue;
+      }
+      const selected = item.isSelected && item.quantity <= item.stockQuantity;
+      if (selected) combined.set(goods._id, (combined.get(goods._id) || 0) + item.quantity);
+      lines.push({ goods, item, selected });
+    }
+    const schedules = previewPrices ? await priceSchedules(lines.map(({ goods }) => goods), true) : new Map();
+    for (const { goods, item: line, selected } of lines) {
+      const tiers = schedules.get(goods._id);
+      const isPerSku = goods.tierPricingMode === 'per_sku';
+      const activeCount = selected ? (isPerSku ? line.quantity : combined.get(goods._id)) : 0;
+      const quoteQty = selected ? (isPerSku ? line.quantity : combined.get(goods._id)) : 1;
+      const priced = tiers === null ? { ...line, priceUnavailable: true }
+        : applyPrice(line, tiers, quoteQty);
+      const tierHint = tiers && tiers !== null ? skuTierProgress(tiers, priced.skuId, activeCount) : null;
+      const item = {
+        ...priced,
+        tierHint,
+        tierHintText: formatTierHintText(tierHint),
+        availableSkus: buildAvailableSkus(goods, tiers && tiers !== null ? tiers : null, quoteQty),
+      };
       if (!stores.has(item.storeId)) {
         stores.set(item.storeId, { storeId: item.storeId, storeName: item.storeName,
           promotionGoodsList: [{ promotionCode: 'EMPTY_PROMOTION', goodsPromotionList: [] }] });
       }
       stores.get(item.storeId).promotionGoodsList[0].goodsPromotionList.push(item);
     }
-    return success({ storeGoods: [...stores.values()], invalidGoodItems, totalDiscountAmount: 0 });
+    return success({ storeGoods: [...stores.values()], invalidGoodItems, pricingError: [...schedules.values()].includes(null), totalDiscountAmount: 0 });
   }
 
   function addressView(row) {
@@ -399,19 +560,33 @@ export function createCloudDatabaseRequest(db, requestOrder) {
     const items = params?.goodsRequestList;
     if (!Array.isArray(items) || !items.length || items.length > 100) fail('请选择要结算的商品');
     const totals = new Map();
+    const combined = new Map();
     const groups = new Map();
     const methods = new Set();
+    const products = new Map();
+    const lines = [];
     for (const row of items) {
-      const goods = await product(row.spuId);
+      const spuId = id(row?.spuId);
+      if (!products.has(spuId)) products.set(spuId, await product(spuId));
+      const goods = products.get(spuId);
       const method = goods.paymentMethod ?? 'offline';
       if (!['offline', 'wechat'].includes(method)) fail('商品付款方式配置有误');
       methods.add(method);
       const sku = skuItem(goods, row.skuId);
       const count = quantity(row.quantity);
-      const skuKey = JSON.stringify([sku.spuId, sku.skuId]);
+      const skuKey = JSON.stringify([goods._id, sku.skuId]);
       const total = (totals.get(skuKey) || 0) + count;
       if (total > sku.stockQuantity) fail('当前商品库存不足');
+      if (total > 9999) fail('购买数量无效');
       totals.set(skuKey, total);
+      combined.set(goods._id, (combined.get(goods._id) || 0) + count);
+      lines.push({ goods, sku, count });
+    }
+    const schedules = await priceSchedules([...products.values()]);
+    for (const { goods, sku: line, count } of lines) {
+      const skuKey = JSON.stringify([goods._id, line.skuId]);
+      const tierQty = goods.tierPricingMode === 'per_sku' ? totals.get(skuKey) : combined.get(goods._id);
+      const sku = applyPrice(line, schedules.get(goods._id), tierQty);
       if (!groups.has(sku.storeId)) {
         groups.set(sku.storeId, { storeId: sku.storeId, storeName: sku.storeName, skuDetailVos: [],
           couponList: [], deliveryFee: '0', storeTotalAmount: 0, storeTotalPayAmount: 0, goodsCount: 0 });
@@ -427,16 +602,95 @@ export function createCloudDatabaseRequest(db, requestOrder) {
     const paymentMethod = methods.size > 1 ? 'mixed' : [...methods][0];
     const storeGoodsList = [...groups.values()];
     const totalAmount = storeGoodsList.reduce((sum, group) => sum + group.storeTotalAmount, 0);
+    const totalPlannedPoints = storeGoodsList.reduce(
+      (sum, group) => sum + group.skuDetailVos.reduce((s, item) => s + (Number(item.pointsPerUnit) || 0) * (Number(item.quantity) || 0), 0),
+      0,
+    );
+    if (!Number.isSafeInteger(totalAmount)) fail('订单金额超出范围');
     const addressId = params.userAddressReq?.addressId || params.userAddressReq?.id;
     const address = addressId ? await addressById(addressId) : await first(table('addresses').where({ isDefault: 1 }));
-    return { settleType: 1, paymentMethod, storeGoodsList, totalAmount, totalPayAmount: totalAmount, totalDeliveryFee: 0,
+    const shippingRaw = await setting('shipping', {
+      mode: 'promo_free',
+      promoLabel: '开业活动免运费',
+      baseFee: 1500,
+      freeAmountThreshold: 15000,
+      freeQtyThreshold: 5,
+      freeQtySpuIds: [],
+    });
+    const shippingMode = shippingRaw?.mode === 'rule' ? 'rule' : 'promo_free';
+    const shippingPromoLabel = typeof shippingRaw?.promoLabel === 'string' && shippingRaw.promoLabel.trim()
+      ? shippingRaw.promoLabel.trim() : '开业活动免运费';
+    const shippingBaseFee = Number.isSafeInteger(Number(shippingRaw?.baseFee)) && Number(shippingRaw?.baseFee) >= 0
+      ? Number(shippingRaw.baseFee) : 1500;
+    const freeAmt = Number.isSafeInteger(Number(shippingRaw?.freeAmountThreshold)) && Number(shippingRaw?.freeAmountThreshold) >= 0
+      ? Number(shippingRaw.freeAmountThreshold) : 15000;
+    const freeQty = Number.isSafeInteger(Number(shippingRaw?.freeQtyThreshold)) && Number(shippingRaw?.freeQtyThreshold) >= 0
+      ? Number(shippingRaw.freeQtyThreshold) : 5;
+    const spuList = Array.isArray(shippingRaw?.freeQtySpuIds)
+      ? shippingRaw.freeQtySpuIds.map((v) => String(v || '').trim()).filter(Boolean) : [];
+    const spuSet = spuList.length ? new Set(spuList) : null;
+    const regionList = Array.isArray(shippingRaw?.deliveryRegions)
+      ? shippingRaw.deliveryRegions.map((v) => String(v || '').trim()).filter(Boolean) : [];
+    const outOfRegionPolicy = shippingRaw?.outOfRegionPolicy === 'block' ? 'block' : 'charge';
+    const addressText = address
+      ? [address.provinceName, address.cityName, address.districtName, address.detailAddress]
+        .filter((v) => typeof v === 'string' && v.trim()).join(' ')
+      : '';
+    const isOutOfRegion = regionList.length > 0 && address && !regionList.some((r) => addressText.includes(r));
+    const formatYuan = (cents) => {
+      const y = (Number(cents) || 0) / 100;
+      return Number.isInteger(y) ? String(y) : y.toFixed(2);
+    };
+    let settleType = 1;
+    let deliveryFee = 0;
+    let deliveryFeeLabel = shippingPromoLabel;
+    let deliveryFeeHint = '';
+    if (isOutOfRegion && outOfRegionPolicy === 'block') {
+      settleType = 0;
+      deliveryFee = 0;
+      deliveryFeeLabel = '超出配送范围';
+      deliveryFeeHint = '当前收货地址不在配送范围内，请更换地址或联系客服';
+    } else if (isOutOfRegion) {
+      deliveryFee = shippingBaseFee;
+      deliveryFeeLabel = '';
+      deliveryFeeHint = '当前地址超出免运地区，按基础运费收取';
+    } else if (shippingMode === 'rule' && shippingBaseFee > 0) {
+      let eligibleQty = 0;
+      for (const group of storeGoodsList) {
+        for (const item of group.skuDetailVos || []) {
+          if (!spuSet || spuSet.has(String(item.spuId || ''))) {
+            eligibleQty += Math.max(0, Number(item.quantity) || 0);
+          }
+        }
+      }
+      if (freeAmt > 0 && totalAmount >= freeAmt) {
+        deliveryFee = 0;
+        deliveryFeeLabel = `满¥${formatYuan(freeAmt)}免运费`;
+      } else if (freeQty > 0 && eligibleQty >= freeQty) {
+        deliveryFee = 0;
+        deliveryFeeLabel = spuSet ? `指定商品满${freeQty}件免运费` : `满${freeQty}件免运费`;
+      } else {
+        deliveryFee = shippingBaseFee;
+        deliveryFeeLabel = '';
+        const hints = [];
+        if (freeAmt > 0) hints.push(`再买¥${formatYuan(freeAmt - totalAmount)}`);
+        if (freeQty > 0) hints.push(spuSet ? `再选${freeQty - eligibleQty}件指定商品` : `再买${freeQty - eligibleQty}件`);
+        if (hints.length) deliveryFeeHint = `${hints.join('或')}即可免运费`;
+      }
+    } else if (shippingMode === 'rule') {
+      deliveryFeeLabel = '免运费';
+    }
+    return { settleType, paymentMethod, storeGoodsList, totalAmount,
+      totalPayAmount: totalAmount + deliveryFee, totalDeliveryFee: deliveryFee,
+      deliveryFeeLabel, deliveryFeeHint,
+      totalPlannedPoints,
       totalGoodsCount: storeGoodsList.reduce((sum, group) => sum + group.goodsCount, 0),
       totalGoodsAmount: totalAmount, totalSalePrice: totalAmount, totalDiscountAmount: 0,
       totalCouponAmount: 0, totalPromotionAmount: 0, invoiceSupport: 0, userAddress: address ? addressView(address) : null };
   }
 
   function orderView(row) {
-    const buttons = (row.buttonVOs || []).filter((button) => ![2, 7].includes(Number(button.type)));
+    const buttons = (row.buttonVOs || []).filter((button) => ![2, 3, 7].includes(Number(button.type)));
     const canCancel = Number(row.orderStatus) === 10 && row.paymentMethod === 'offline' &&
       row.payStatus === 0 && row.paidAmount === 0 && !row.merchantDispatchedAt &&
       row.cancelRequest?.status !== 'pending' && Array.isArray(row.orderItemVOs) &&
@@ -445,13 +699,18 @@ export function createCloudDatabaseRequest(db, requestOrder) {
       if (row.merchantConfirmedAt) buttons.push({ type: 12, name: '申请取消' });
       else if (row.orderStatusName === '待商家确认') buttons.push({ type: 2, name: '取消订单' });
     }
+    // 线上支付订单预留由客户确认完成（线下收款订单由商家在后台确认完成）
+    if (row.paymentMethod === 'wechat' && Number(row.orderStatus) === 40 && Number(row.payStatus) === 2 && !row.archivedByMerchant) {
+      buttons.push({ type: 3, name: '确认收货', primary: true });
+    }
     const orderStatusName = row.cancelRequest?.status === 'pending' ? '取消申请待审核' :
       row.cancelRequest?.status === 'rejected' && Number(row.orderStatus) === 10
         ? (row.orderStatusName || '待发货') + '（取消申请未通过）' : row.orderStatusName;
     if ([50, '50', 80, '80'].includes(row.orderStatus) && !row.hiddenByUser) {
-      buttons.push({ type: 7, name: '隐藏订单', primary: false });
+      buttons.push({ type: 7, name: '删除订单', primary: false });
     }
-    return { logisticsVO: {}, paymentVO: {}, orderItemVOs: [], ...clean(row), orderStatusName, buttonVOs: buttons, orderId: row.orderId || row._id };
+    return { ...clean(row), logisticsVO: row.logisticsVO ?? {}, paymentVO: row.paymentVO ?? {},
+      orderItemVOs: row.orderItemVOs ?? [], orderStatusName, buttonVOs: buttons, orderId: row.orderId || row._id };
   }
 
   function rightsView(row) {
@@ -494,7 +753,20 @@ export function createCloudDatabaseRequest(db, requestOrder) {
     },
     fetchGood: async (spuId) => {
       const goods = await product(spuId);
-      return { images: [], specList: [], skuList: [], ...clean(goods), spuId: String(goods.spuId ?? goods._id) };
+      const schedules = await priceSchedules([goods]);
+      const pricingTiers = schedules.get(goods._id);
+      const detail = { images: [], specList: [], skuList: [], ...clean(goods), spuId: String(goods.spuId ?? goods._id) };
+      detail.primaryImage = displayProductImage(detail.primaryImage);
+      detail.images = (Array.isArray(detail.images) && detail.images.length ? detail.images
+        : detail.primaryImage ? [detail.primaryImage] : []).map((image) => typeof image === 'string'
+        ? displayProductImage(image) : image?.value ? { ...image, value: displayProductImage(image.value) } : image);
+      detail.skuList = detail.skuList.map((sku) => ({ ...sku,
+        skuImage: displayProductImage(sku.skuImage), image: displayProductImage(sku.image),
+      }));
+      if (Array.isArray(detail.desc)) detail.desc = detail.desc.map((image) => displayProductImage(image));
+      if (!pricingTiers) return detail;
+      const prices = detail.skuList.map((sku) => applyPrice({ skuId: sku.skuId }, pricingTiers, 1).price);
+      return { ...detail, pricingTiers, minSalePrice: Math.min(...prices), maxSalePrice: Math.max(...prices) };
     },
     fetchActivity: async (promotionId) => clean(await required(
       table('activities').where(_.or([{ promotionId: key(promotionId) }, { _id: id(promotionId) }])), '活动',
@@ -537,7 +809,8 @@ export function createCloudDatabaseRequest(db, requestOrder) {
     saveAddress,
     deleteAddress: async (addressId) => {
       const row = await addressById(addressId);
-      await table('addresses').doc(row._id).remove();
+      const removed = await table('addresses').doc(row._id).remove();
+      if (removed.stats?.removed === 0) fail('地址未删除，请刷新后重试');
       return true;
     },
     fetchCartGroupData: cart,
@@ -547,6 +820,8 @@ export function createCloudDatabaseRequest(db, requestOrder) {
     selectCartStore: (params) => mutateCart('selectStore', params),
     selectCartAll: (params) => mutateCart('selectAll', params),
     deleteCartItem: (params) => mutateCart('delete', params),
+    deleteCartItems: (params) => mutateCart('deleteBatch', params),
+    switchCartSku: (params) => mutateCart('switchSku', params),
     clearInvalidCartItems: () => mutateCart('clearInvalid'),
     updateProfile: async (params = {}) => {
       const current = await first(userQuery('profiles'));
@@ -557,9 +832,26 @@ export function createCloudDatabaseRequest(db, requestOrder) {
         if (!name || [...name].length > 15) fail('请输入 1 至 15 个字的昵称');
         userInfo.nickName = name;
       }
+      if (typeof params.avatarUrl === 'string') {
+        const avatarUrl = params.avatarUrl.trim();
+        if (!avatarUrl || avatarUrl.length > 512 || !/^(?:cloud|https):\/\//i.test(avatarUrl)) {
+          fail('头像地址无效，请重新选择');
+        }
+        userInfo.avatarUrl = avatarUrl;
+      }
+      if (typeof params.phoneNumber === 'string') {
+        const phone = params.phoneNumber.trim();
+        if (phone && !/^1[3-9]\d{9}$/.test(phone)) fail('请输入正确的 11 位手机号');
+        userInfo.phoneNumber = phone;
+      }
       if ([0, 1, 2].includes(Number(params.gender))) userInfo.gender = Number(params.gender);
       await writeProfile({ userInfo: _.set(userInfo) }, current, { userInfo });
-      return { nickName: userInfo.nickName || '', gender: userInfo.gender || 0 };
+      return {
+        avatarUrl: userInfo.avatarUrl || '',
+        nickName: userInfo.nickName || '',
+        gender: userInfo.gender || 0,
+        phoneNumber: userInfo.phoneNumber || '',
+      };
     },
     fetchPerson: async () => {
       const row = await first(userQuery('profiles'));

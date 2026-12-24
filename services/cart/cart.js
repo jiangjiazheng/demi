@@ -44,10 +44,15 @@ export function cartItems(data) {
   return data.storeGoods.flatMap((store) => store.promotionGoodsList.flatMap((group) => group.goodsPromotionList));
 }
 
+export function cartCount(data) {
+  if (!data || !Array.isArray(data.storeGoods)) return 0;
+  return cartItems(data).reduce((sum, row) => sum + Math.max(0, Number(row.quantity) || 0), 0);
+}
+
 export async function updateCart(operation, params = {}) {
   if (!config.useMock) {
-    const { spuId, skuId, quantity, storeId, isSelected } = params;
-    return request(operation, { spuId, skuId, quantity, storeId, isSelected });
+    const { spuId, skuId, quantity, storeId, isSelected, items, oldSkuId, newSkuId } = params;
+    return request(operation, { spuId, skuId, quantity, storeId, isSelected, items, oldSkuId, newSkuId });
   }
 
   const { genCartGroupData } = require('../../model/cart');
@@ -97,11 +102,25 @@ export async function updateCart(operation, params = {}) {
       if (store.shortageGoodsList) store.shortageGoodsList = store.shortageGoodsList.filter((row) => !matches(row));
     }
     data.invalidGoodItems = data.invalidGoodItems.filter((row) => !matches(row));
+  } else if (operation === 'deleteCartItems') {
+    const keys = new Set((params.items || []).map((entry) => JSON.stringify([String(entry.spuId), String(entry.skuId)])));
+    const keep = (row) => !keys.has(JSON.stringify([String(row.spuId), String(row.skuId)]));
+    for (const store of data.storeGoods) {
+      for (const group of store.promotionGoodsList) {
+        group.goodsPromotionList = group.goodsPromotionList.filter(keep);
+      }
+      if (store.shortageGoodsList) store.shortageGoodsList = store.shortageGoodsList.filter(keep);
+    }
+    data.invalidGoodItems = data.invalidGoodItems.filter(keep);
+  } else if (operation === 'switchCartSku') {
+    const oldItem = items.find((row) => String(row.spuId) === String(params.spuId) && String(row.skuId) === String(params.oldSkuId));
+    if (!oldItem) throw new Error('购物车商品不存在');
+    oldItem.skuId = String(params.newSkuId);
   } else if (operation === 'clearInvalidCartItems') {
     data.invalidGoodItems = [];
   } else {
     throw new Error('购物车商品不存在');
   }
   wx.setStorageSync(mockCartKey, data);
-  return { count: cartItems(data).reduce((sum, row) => sum + Number(row.quantity), 0) };
+  return { count: cartCount(data) };
 }

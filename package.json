@@ -6,7 +6,7 @@
   "scripts": {
     "db:classify-existing": "node database/migrations/20261208-classify-existing.cjs",
     "db:merge-apparel": "node database/migrations/20261208-merge-apparel.cjs",
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test specs/merchant-backend/*.test.cjs",
     "lint": "eslint --cache --fix --ext .js",
     "check": "node config/eslintCheck.js",
     "prepare": "husky install",

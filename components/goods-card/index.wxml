@@ -10,7 +10,7 @@
 			  wx:if="{{ !!goods.thumb }}"
 			  t-class="goods-card__img"
 			  src="{{ goods.thumb }}"
-			  mode="aspectFill"
+			  mode="aspectFit"
 			  lazy-load
 			/>
 		</view>
@@ -19,7 +19,9 @@
 				<view wx:if="{{ goods.title }}" class="goods-card__title">
 					{{ goods.title }}
 				</view>
-				<view wx:if="{{ goods.tags && !!goods.tags.length }}" class="goods-card__tags">
+				<view wx:if="{{ goods.specTag || goods.pointsHint || (goods.tags && goods.tags.length) }}" class="goods-card__tags">
+					<view wx:if="{{ goods.specTag }}" class="goods-card__tag goods-card__tag--spec">{{ goods.specTag }}</view>
+					<view wx:if="{{ goods.pointsHint }}" class="goods-card__tag goods-card__tag--points">{{ goods.pointsHint }}</view>
 					<view
 					  wx:for="{{ goods.tags }}"
 					  wx:key="index"
@@ -46,16 +48,14 @@
 				  price="{{goods.originPrice}}"
 				  type="delthrough"
 				/>
-				<t-icon
+				<view
 				  class="goods-card__add-cart"
-				  prefix="wr"
-				  name="cartAdd"
 				  id="{{independentID}}-cart"
 				  data-id="{{independentID}}"
 				  catchtap="addCartHandle"
-				  size="48rpx"
-				  color="#FA550F"
-				/>
+				>
+					<t-icon prefix="wr" name="cartAdd" size="34rpx" color="#FFFFFF" />
+				</view>
 			</view>
 		</view>
 	</view>

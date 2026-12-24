@@ -2,10 +2,10 @@
 
 ## 启用 PGDoc 直连和订单云函数
 
-1. 用微信开发者工具导入项目，核对 AppID 已绑定现有 `quixotic-lemming-d9e3ynpf934570b` 环境，并在腾讯云云开发控制台确认 Document 插件及集合状态。
+1. 用微信开发者工具导入项目，核对当前生产 AppID `wx01e613a9d0739fbf` 和云环境 `content-caterpillar-d0bmec1b4989`，并在腾讯云云开发控制台确认 Document 插件及集合状态。环境迁移与发布状态见 [环境说明](docs/ENVIRONMENTS.md)。
 2. 核对集合权限。PG 环境的 PGDoc 使用集合级基础权限，项目查询中的 `_openid` 筛选只用于定位数据。上线前用两个账号验证数据库实际拒绝跨账号读写。无法同时限制归属、写入或敏感字段的集合，需要通过云函数访问或拆出安全展示集合。
 3. `config/index.js` 的 `useMock: false` 与 `config/data-source.js` 的 `mode: 'cloud'` 启用混合请求。商品、分类等仍走数据库直连，结算页返回展示用预估。订单列表、详情、状态数量和线下下单通过 `wholesale_order`，返回模板兼容格式。
-4. 云函数源码位于 `cloudfunctions/wholesale_order`。PG 环境通过腾讯云云开发控制台管理云函数。先在控制台确认环境 ID 和地域，再进入该环境的「云函数」部署普通函数 `wholesale_order`，入口为 `index.main`，安装 `package.json` 声明的依赖，然后核对小程序调用的 OPA 权限。若开发者工具上传时报 `ResourceNotFound.Namespace`，检查报错里的地域和环境 ID，并改从腾讯云侧管理该环境。线下提交订单已实现。取消订单、改地址、确认收货和申请发票当前返回“此订单操作尚未开放”。
+4. 云函数源码位于 `cloudfunctions/wholesale_order`。PG 环境通过腾讯云云开发控制台管理云函数。先在控制台确认环境 ID 和地域，再进入该环境的「云函数」部署普通函数 `wholesale_order`，入口为 `index.main`，安装 `package.json` 声明的依赖，然后核对小程序调用的 OPA 权限。若开发者工具上传时报 `ResourceNotFound.Namespace`，检查报错里的地域和环境 ID，并改从腾讯云侧管理该环境。线下提交订单、待商家确认状态的直接取消和待发货状态的取消申请已实现；其他订单操作以现有源码及云端版本为准。
 5. `useMock: true` 仍使用原始 Mock 分支。真实请求失败会报错。
 
 | 集合 | 客户端验收要求 |

@@ -1,7 +1,9 @@
-<view class="address-detail">
+<view wx:if="{{addressLoading}}" />
+<button wx:elif="{{addressLoadError}}" bindtap="getAddressDetail">地址加载失败，点击重试</button>
+<view wx:else class="address-detail">
   <view class="divider-line" />
   <t-location
-    title="获取微信收获地址"
+    title="获取微信收货地址"
     isCustomStyle
     t-class="address-detail-wx-location"
     bind:change="getWeixinAddress"
@@ -40,18 +42,10 @@
             data-item="phone"
           />
         </t-cell>
-        <t-cell class="form-cell" t-class-title="t-cell-title" title="地区">
-          <t-input
-            slot="note"
-            class="t-input"
-            t-class="field-text"
-            borderless
-            placeholder="省/市/区"
-            data-item="address"
-            value="{{locationState.provinceName ? locationState.provinceName+'/':'' }}{{locationState.cityName ? locationState.cityName+'/':''}}{{locationState.districtName}}"
-            catch:tap="onPickArea"
-            disabled
-          />
+        <t-cell class="form-cell" t-class-title="t-cell-title" t-class-note="area-picker-note" title="地区">
+          <view slot="note" class="area-picker-field {{locationState.districtName ? '' : 'area-picker-placeholder'}}" bindtap="onPickArea">
+            {{locationState.districtName ? locationState.provinceName + '/' + locationState.cityName + '/' + locationState.districtName : '请选择省/市/区'}}
+          </view>
           <t-icon slot="right-icon" t-class="map" prefix="wr" name="location" catch:tap="onSearchAddress" />
         </t-cell>
         <t-cell class="form-cell" t-class-title="t-cell-title" title="详细地址" bordered="{{false}}">
@@ -117,6 +111,7 @@
     value="{{locationState.districtCode}}"
     title="选择地区"
     bind:change="onInputValue"
+    bind:close="onCloseArea"
   ></t-cascader>
 </view>
 <t-dialog

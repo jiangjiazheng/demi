@@ -30,7 +30,12 @@
 }
 
 .btn-bar .left .delete-btn {
-  font-size: 22rpx;
+  margin-left: 0;
+  font-size: 24rpx;
+  --td-button-default-color: #6b7a8c;
+  --td-button-default-bg-color: #ffffff;
+  --td-button-default-border-color: #d8dee6;
+  --td-button-default-active-bg-color: #f5f7fa;
 }
 .btn-bar .left .delete-btn::after {
   display: none;

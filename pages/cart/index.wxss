@@ -1,13 +1,18 @@
+page {
+  background-color: #f5f7fa;
+}
+
 :host {
   padding-bottom: 100rpx;
+  background-color: #f5f7fa;
 }
 
 .gap {
-  height: 100rpx;
+  height: 120rpx;
   width: 100%;
 }
 
 .t-button {
-  --td-button-default-color: #000;
-  --td-button-primary-text-color: #fa4126;
+  --td-button-default-color: #1a2233;
+  --td-button-primary-text-color: #f54a1c;
 }

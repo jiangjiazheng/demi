@@ -5,6 +5,7 @@
       wx:key="type"
       wx:for-item="leftBtn"
       size="extra-small"
+      variant="outline"
       shape="round"
       t-class="{{isBtnMax ? 't-button--max':'t-button'}}  order-btn delete-btn"
       hover-class="order-btn--active"

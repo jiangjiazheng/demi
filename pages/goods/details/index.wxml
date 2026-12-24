@@ -1,8 +1,18 @@
-<view class="goods-detail-page">
+<view wx:if="{{!details.spuId && pricingPending}}" />
+<view wx:elif="{{!details.spuId && pricingUnavailable}}" class="goods-load-error">
+  <view class="goods-load-error__title">商品暂时无法加载</view>
+  <view class="goods-load-error__desc">{{loadErrorMessage || '请检查网络或返回首页重新选择商品'}}</view>
+  <view class="goods-load-error__actions">
+    <view class="goods-load-error__btn goods-load-error__btn--primary" bindtap="retryPrice">重新加载</view>
+    <view class="goods-load-error__btn goods-load-error__btn--ghost" bindtap="goHome">返回首页</view>
+  </view>
+</view>
+<view wx:elif="{{details.spuId}}" class="goods-detail-page">
   <view class="goods-head">
     <t-swiper
       wx:if="{{details.images.length > 0}}"
       height="750rpx"
+      image-props="{{ { mode: 'aspectFit' } }}"
       current="{{current}}"
       autoplay="{{autoplay}}"
       duration="{{duration}}"
@@ -11,8 +21,13 @@
       list="{{details.images}}"
     ></t-swiper>
     <view class="goods-info">
-      <view class="goods-number">
-        <view class="goods-price">
+      <view class="price-main-row">
+        <view wx:if="{{!pricingPending && !pricingUnavailable && (skuTierRows.length > 0 || displayTiers.length > 1)}}" class="price-main-val">
+          <text class="price-main-yen">¥</text>
+          <text class="price-main-num">{{activePriceText || displayTiers[0].priceText}}</text>
+          <text class="price-main-unit">/{{activeUnit || '件'}}</text>
+        </view>
+        <view wx:elif="{{!pricingPending && !pricingUnavailable}}" class="goods-price">
           <price
             wr-class="class-goods-price"
             symbol-class="class-goods-symbol"
@@ -22,8 +37,45 @@
           <view class="goods-price-up">起</view>
           <price wr-class="class-goods-del" price="{{maxLinePrice}}" type="delthrough" />
         </view>
-        <view class="sold-num">已售{{soldNum}}</view>
+        <view wx:elif="{{pricingUnavailable}}" bindtap="retryPrice">报价不可用，点击重试</view>
+        <view wx:if="{{details.showSoldNum}}" class="sold-num">已售 {{soldNum}}</view>
       </view>
+      <view wx:if="{{!pricingPending && !pricingUnavailable && skuTierRows.length > 0}}" class="tier-strip tier-strip--multi">
+        <view
+          wx:for="{{skuTierRows}}"
+          wx:key="skuId"
+          wx:for-item="row"
+          class="tier-strip__row"
+        >
+          <text class="tier-strip__badge {{row.active ? 'tier-strip__badge--active' : ''}}">{{row.specLabel}}</text>
+          <view wx:if="{{row.tiers.length > 1}}" class="tier-strip__list">
+            <block wx:for="{{row.tiers}}" wx:key="minimum">
+              <text wx:if="{{index > 0}}" class="tier-strip__sep">|</text>
+              <view class="tier-strip__item">
+                <text class="tier-strip__range">{{item.rangeText}} </text>
+                <text class="tier-strip__price">¥{{item.priceText}}{{index > 0 ? '/' + row.unit : ''}}</text>
+              </view>
+            </block>
+          </view>
+          <view wx:else class="tier-strip__list">
+            <text class="tier-strip__range">单价 </text>
+            <text class="tier-strip__price">¥{{row.basePriceText}}/{{row.unit}}</text>
+          </view>
+        </view>
+      </view>
+      <view wx:elif="{{!pricingPending && !pricingUnavailable && displayTiers.length > 1}}" class="tier-strip">
+        <text class="tier-strip__badge">阶梯价</text>
+        <view class="tier-strip__list">
+          <block wx:for="{{displayTiers}}" wx:key="minimum">
+            <text wx:if="{{index > 0}}" class="tier-strip__sep">|</text>
+            <view class="tier-strip__item">
+              <text class="tier-strip__range">{{item.rangeText}} </text>
+              <text class="tier-strip__price">¥{{item.priceText}}{{index > 0 ? '/' + (activeUnit || '件') : ''}}</text>
+            </view>
+          </block>
+        </view>
+      </view>
+      <!-- 暂先隐藏满减活动与领券入口
       <view wx:if="{{activityList.length > 0}}" class="goods-activity" bindtap="showPromotionPopup">
         <view class="tags-container">
           <view wx:for="{{activityList}}" data-promotionId="{{item.promotionId}}" wx:key="index" wx:if="{{index<4}}">
@@ -35,6 +87,7 @@
           <t-icon name="chevron-right" size="42rpx" />
         </view>
       </view>
+      -->
       <view class="goods-title">
         <view class="goods-name">{{details.title}}</view>
         <view class="goods-tag">
@@ -46,15 +99,26 @@
           </t-button>
         </view>
       </view>
-      <view class="goods-intro">{{intro}}</view>
+      <view class="goods-supply-tags">
+        <view wx:if="{{pointsHintText}}" class="supply-tag supply-tag--points">{{pointsHintText}}</view>
+        <view class="supply-tag supply-tag--brand">德米仓直发</view>
+        <view class="supply-tag supply-tag--brand">交货后线下付款</view>
+      </view>
+      <view class="goods-intro" wx:if="{{intro}}">{{intro}}</view>
     </view>
-    <view class="spu-select" bindtap="showSkuSelectPopup">
-      <view class="label">已选</view>
-      <view class="content">
-        <view class="{{!selectedAttrStr ? 'tintColor' : ''}}">
-          {{selectedAttrStr ? buyNum : ''}}{{selectedAttrStr || '请选择'}}
+    <view class="spu-select-card">
+      <view class="spu-select" bindtap="showSkuSelectPopup">
+        <view class="label">已选</view>
+        <view class="content">
+          <view class="{{!selectedAttrStr ? 'tintColor' : 'selected-text'}}">
+            {{selectedAttrStr ? buyNum : ''}}{{selectedAttrStr || '请选择规格'}}
+          </view>
+          <t-icon name="chevron-right" size="40rpx" color="#99A6B5" />
         </view>
-        <t-icon name="chevron-right" size="40rpx" color="#BBBBBB" />
+      </view>
+      <view class="spu-service-row">
+        <view class="label">服务</view>
+        <view class="service-text">支持按件混批 · 配送 / 到店自提</view>
       </view>
     </view>
     <view wx:if="{{ commentsStatistics.commentCount > 0 }}" class="comments-wrap">
@@ -88,9 +152,8 @@
   </view>
   <view class="desc-content">
     <view class="desc-content__title" wx:if="{{details.desc.length > 0}}">
-      <t-image t-class="img" src="{{recLeftImg}}" />
-      <span class="desc-content__title--text">详情介绍</span>
-      <t-image t-class="img" src="{{recRightImg}}" />
+      <view class="desc-content__bar" />
+      <text class="desc-content__title--text">商品详情</text>
     </view>
     <view wx:if="{{details.desc.length > 0}}" wx:for="{{details.desc}}" wx:key="index">
       <t-image t-class="desc-content__img" src="{{item}}" mode="widthFix" />
@@ -127,19 +190,28 @@
     outOperateStatus="{{outOperateStatus}}"
   >
     <view slot="goods-price">
-      <view class="popup-sku__price">
+      <view wx:if="{{!pricingPending && !pricingUnavailable}}" class="popup-sku__price">
         <price
           wx:if="{{!isAllSelectedSku || (!promotionSubCode && isAllSelectedSku)}}"
-          price="{{selectSkuSellsPrice ? selectSkuSellsPrice : minSalePrice }}"
+          price="{{hasPricingTiers ? ((isAllSelectedSku || details.specList.length === 0) ? selectSkuSellsPrice : minSalePrice) : (selectSkuSellsPrice || minSalePrice)}}"
           wr-class="popup-sku__price-num"
           symbol-class="popup-sku__price-symbol"
         />
         <price
-          wx:if="{{selectSkuSellsPrice === 0 && minSalePrice !== maxSalePrice && !isAllSelectedSku}}"
+          wx:if="{{!hasPricingTiers && selectSkuSellsPrice === 0 && minSalePrice !== maxSalePrice && !isAllSelectedSku}}"
           price="{{maxSalePrice}}"
           wr-class="popup-sku__price-del"
           type="delthrough"
         />
+      </view>
+      <view wx:if="{{!pricingPending && !pricingUnavailable && displayTiers.length > 1}}" class="popup-sku__tiers">
+        <view
+          wx:for="{{displayTiers}}"
+          wx:key="minimum"
+          class="popup-sku__tier-chip {{item.active ? 'popup-sku__tier-chip--active' : ''}}"
+        >
+          {{item.rangeText}} ¥{{item.priceText}}
+        </view>
       </view>
     </view>
   </goods-specs-popup>

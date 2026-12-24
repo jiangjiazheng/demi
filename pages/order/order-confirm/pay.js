@@ -9,6 +9,7 @@ export const commitPay = (params) => {
   return dispatchCommitPay({
     requestId: params.requestId,
     fromCart: params.fromCart,
+    ...(params.expectedLines === undefined ? {} : { expectedLines: params.expectedLines }),
     goodsRequestList: params.goodsRequestList, // 待结算的商品集合
     invoiceRequest: params.invoiceRequest, // 发票信息
     // isIgnore: params.isIgnore || false, // 删掉 是否忽视库存不足和商品失效,继续结算,true=继续结算 购物车请赋值false

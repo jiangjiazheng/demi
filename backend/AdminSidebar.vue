@@ -1,16 +1,15 @@
 <script setup>
 import { ref } from 'vue';
 import { defaults, saveNavigation } from './navigation';
+import { showError } from './toast';
 
 const props = defineProps({ items: Array, active: String, busy: Boolean });
 const emit = defineEmits(['select', 'configure']);
 const dialog = ref(false);
 const draft = ref([]);
-const error = ref('');
 
 function open() {
   draft.value = props.items.map((item) => ({ ...item }));
-  error.value = '';
   dialog.value = true;
 }
 
@@ -22,7 +21,7 @@ function move(index, offset) {
 function save() {
   const items = draft.value.map((item) => ({ ...item, name: item.name.trim() }));
   if (!items.some(({ visible }) => visible) || items.some(({ name }) => !name)) {
-    error.value = '请填写菜单名称，并至少显示一个模块';
+    showError('请填写菜单名称，并至少显示一个模块');
     return;
   }
   try {
@@ -30,7 +29,7 @@ function save() {
     emit('configure', items);
     dialog.value = false;
   } catch {
-    error.value = '无法保存浏览器配置，请检查浏览器存储设置';
+    showError('无法保存浏览器配置，请检查浏览器存储设置');
   }
 }
 </script>
@@ -45,7 +44,6 @@ function save() {
     </nav>
     <button type="button" class="sidebar-config" :disabled="busy" @click="open">配置侧边栏</button>
     <el-dialog v-model="dialog" title="配置侧边栏" width="min(580px, 94vw)" append-to-body>
-      <el-alert v-if="error" :title="error" type="error" :closable="false" class="notice" />
       <div v-for="(item, index) in draft" :key="item.id" class="nav-setting">
         <label><input v-model="item.visible" type="checkbox" /> 显示</label>
         <el-input v-model="item.name" :maxlength="24" :aria-label="'菜单名称 ' + (index + 1)" />

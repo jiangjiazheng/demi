@@ -13,6 +13,8 @@
       />
     </block>
   </view>
+  <view wx:elif="{{addressLoading}}" />
+  <button wx:elif="{{addressLoadError}}" bindtap="getAddressList">地址加载失败，点击重试</button>
   <view wx:else class="no-address">
     <t-empty icon="" description="暂无收货地址，赶快添加吧" />
   </view>

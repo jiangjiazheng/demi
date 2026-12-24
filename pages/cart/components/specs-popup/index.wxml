@@ -3,12 +3,26 @@
     <view>
       <goods-card data="{{goods}}" layout="horizontal-wrap" thumb-mode="{{thumbMode}}" />
       <view class="section">
-        <view class="title">已选规格</view>
-        <view class="options">
+        <view class="title">{{skuOptions.length > 1 ? '选择规格' : '已选规格'}}</view>
+        <view wx:if="{{skuOptions.length > 1}}" class="options">
+          <view
+            wx:for="{{skuOptions}}"
+            wx:for-item="sku"
+            wx:key="skuId"
+            class="option {{selectedSkuId === sku.skuId ? 'option--active' : ''}} {{sku.stockQuantity <= 0 ? 'option--disabled' : ''}}"
+            data-sku="{{sku}}"
+            bindtap="selectSku"
+          >
+            {{sku.specs}} · ¥{{sku.price / 100}}{{sku.stockQuantity <= 0 ? '（无货）' : ''}}
+          </view>
+        </view>
+        <view wx:else class="options">
           <view wx:for="{{specs}}" wx:for-item="spec" wx:key="spec" class="option">{{spec}} </view>
         </view>
       </view>
     </view>
-    <view class="bottom-btn" hover-class="bottom-btn--active" bindtap="onClose">我知道了</view>
+    <view class="bottom-btn" hover-class="bottom-btn--active" bindtap="confirmAction">
+      {{skuOptions.length > 1 && selectedSkuId && selectedSkuId !== currentSkuId ? '确认切换规格' : '我知道了'}}
+    </view>
   </view>
 </t-popup>

@@ -1,0 +1,43 @@
+<view class="help-page">
+  <view class="help-hero">
+    <view class="help-hero__title">德米优供 · 订货须知</view>
+    <view class="help-hero__sub">常见问题与合作规则说明，方便您快速了解批发订货流程</view>
+  </view>
+
+  <view class="help-list">
+    <view
+      wx:for="{{sections}}"
+      wx:key="id"
+      class="help-card {{expandedId === item.id ? 'help-card--open' : ''}}"
+    >
+      <view class="help-card__head" data-id="{{item.id}}" bindtap="toggleSection">
+        <view class="help-card__title">{{item.title}}</view>
+        <t-icon
+          name="{{expandedId === item.id ? 'chevron-up' : 'chevron-down'}}"
+          size="36rpx"
+          color="#7c8a99"
+        />
+      </view>
+      <view wx:if="{{expandedId === item.id}}" class="help-card__body">
+        <view wx:for="{{item.items}}" wx:for-item="line" wx:key="index" class="help-card__line">
+          <view class="help-card__dot" />
+          <text class="help-card__text">{{line}}</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <view class="help-service">
+    <view class="help-service__info">
+      <view class="help-service__title">还有其他问题？</view>
+      <view class="help-service__desc">
+        {{servicePhone ? '客服热线：' + servicePhone : '请联系门店客服获取协助'}}
+      </view>
+      <view wx:if="{{serviceTime}}" class="help-service__time">服务时间：{{serviceTime}}</view>
+    </view>
+    <view wx:if="{{servicePhone}}" class="help-service__btn" bindtap="callService">
+      <t-icon name="service" size="30rpx" color="#ffffff" />
+      <text class="help-service__btn-text">拨打热线</text>
+    </view>
+  </view>
+</view>

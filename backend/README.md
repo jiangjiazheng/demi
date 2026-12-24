@@ -4,7 +4,7 @@
 
 ## 本地开发
 
-在这个目录执行 `npm ci`，复制 `.env.example` 为 `.env.local`，填写环境 `quixotic-lemming-d9e3ynpf934570b` 对应的 **Publishable Key**。执行 `npm run dev` 启动开发服务，执行 `npm run build` 将站点构建至 `dist/`。浏览器配置只使用 Publishable Key，云端服务凭证留在云函数环境里。
+在这个目录执行 `npm ci`，复制 `.env.example` 为 `.env.local`，填写生产环境 `content-caterpillar-d0bmec1b4989` 对应的 `VITE_CLOUDBASE_ENV` 和 **Publishable Key**。执行 `npm run dev` 启动开发服务，执行 `npm run build` 将站点构建至 `dist/`。浏览器配置只使用 Publishable Key，云端服务凭证留在云函数环境里。当前环境及发布状态见 [环境说明](../docs/ENVIRONMENTS.md)。
 
 ## CloudBase 接入
 

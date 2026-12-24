@@ -1,6 +1,7 @@
 const { createHash, randomUUID } = require('node:crypto');
 
 const categories = 'wholesale_categories';
+const categoryTreeDoc = (db) => db.collection(categories).doc('tree');
 const settings = 'wholesale_settings';
 const ok = (data) => ({ code: 'OK', data });
 const invalid = (message) => ({ code: 'INVALID_REQUEST', message });
@@ -33,9 +34,37 @@ function flatten(nodes, parents = []) {
 }
 
 async function categoryTree(db) {
-  const row = first(await db.collection(categories).doc('tree').get());
+  const row = first(await categoryTreeDoc(db).get());
   if (!Array.isArray(row?.items)) throw new Error('Missing category tree');
   return row.items;
+}
+
+// Both writers must acquire the same database write lock before checking
+// references. A unique token ensures this is a real write, not a no-op.
+async function lockCategoryTree(doc) {
+  const { updated } = await doc.update({ referenceWriteToken: randomUUID() });
+  if (updated !== 1) throw new Error('Could not lock category tree');
+}
+
+class CatalogRejection extends Error {
+  constructor(result) {
+    super(result.message);
+    this.result = result;
+  }
+}
+
+async function runCatalogTransaction(db, task) {
+  try {
+    return await db.runTransaction(async (transaction) => {
+      const result = await task(transaction);
+      // Rejecting an edit must also roll back the lock write.
+      if (result.code !== 'OK') throw new CatalogRejection(result);
+      return result;
+    });
+  } catch (error) {
+    if (error instanceof CatalogRejection) return error.result;
+    throw error;
+  }
 }
 
 async function findConfig(db, key) {
@@ -51,18 +80,24 @@ function configValue(row) {
   return legacy;
 }
 
-async function options(db) {
-  const [items, config] = await Promise.all([categoryTree(db), findConfig(db, 'home')]);
-  if (config.duplicate) throw new Error('Duplicate home configuration');
+function categoryOptions(items) {
   const entries = flatten(normalizeCategories(items, [], '', false));
   const occurrences = new Map();
   for (const { id } of entries) occurrences.set(id, (occurrences.get(id) || 0) + 1);
+  return entries.filter(({ id }) => id && occurrences.get(id) === 1);
+}
+
+async function homeTabOptions(db) {
+  const config = await findConfig(db, 'home');
+  if (config.duplicate) throw new Error('Duplicate home configuration');
   const tabs = configValue(config.row).tabList;
-  return {
-    categories: entries.filter(({ id }) => id && occurrences.get(id) === 1),
-    homeTabs: (Array.isArray(tabs) ? tabs : []).filter((tab) => tab?.key != null && typeof tab.text === 'string')
-      .map(({ key, text: name }) => ({ key, name })),
-  };
+  return (Array.isArray(tabs) ? tabs : []).filter((tab) => tab?.key != null && typeof tab.text === 'string')
+    .map(({ key, text: name }) => ({ key, name }));
+}
+
+async function options(db) {
+  const [items, homeTabs] = await Promise.all([categoryTree(db), homeTabOptions(db)]);
+  return { categories: categoryOptions(items), homeTabs };
 }
 
 async function listCategories(db) {
@@ -70,20 +105,68 @@ async function listCategories(db) {
   return ok({ items: normalizeCategories(items), revision: token(items) });
 }
 
+const validPath = (path) => list(path, 12, (index) => Number.isSafeInteger(index) && index >= 0);
+
+async function deleteCategories(db, items, paths) {
+  const targets = [];
+  for (const path of paths) {
+    let siblings = items;
+    for (const index of path.slice(0, -1)) {
+      const parent = siblings[index];
+      if (!parent?.name) return invalid('上级分类已不存在');
+      siblings = parent.children ?? [];
+      if (!Array.isArray(siblings)) return invalid('分类结构无效');
+    }
+    const index = path.at(-1);
+    const node = siblings[index];
+    if (!node?.name) return invalid('分类已不存在');
+    if (node.children?.length) return invalid('请先删除或处理子分类：' + node.name);
+    const ids = [node.categoryId, node.groupId, node.id, node._id].filter(value =>
+      typeof value === 'string' && value || typeof value === 'number');
+    const keys = [...new Set(ids.flatMap(value => {
+      const number = Number(value);
+      return Number.isSafeInteger(number) && String(number) === String(value)
+        ? [String(value), number] : [String(value)];
+    }))];
+    if (keys.length) {
+      const filter = db.command.or(keys.flatMap(key => [{ categoryId: key }, { categoryIds: key }]));
+      // Transactional where() is not documented. Read committed goods after
+      // acquiring the tree write lock, while assignments are blocked.
+      const { data } = await db.collection('wholesale_goods').where(filter).limit(1).get();
+      if (data.length) return invalid('该分类仍有商品关联，请先调整商品分类：' + node.name);
+    }
+    targets.push({ siblings, index });
+  }
+  // Paths refer to the original tree, so remove higher sibling indexes first.
+  for (const { siblings, index } of targets.sort((a, b) => b.index - a.index)) siblings.splice(index, 1);
+  return ok({ removed: targets.length });
+}
+
 async function saveCategory(db, event) {
   const { action, path, name, revision, thumbnail } = event;
   const create = action === 'categories.create';
-  const remove = action === 'categories.delete';
-  if (!list(path, 12, (index) => Number.isSafeInteger(index) && index >= 0) ||
-      (!create && !path.length) || typeof revision !== 'string') return invalid('分类位置无效');
+  const batch = action === 'categories.deleteBatch';
+  const remove = batch || action === 'categories.delete';
+  const paths = batch ? event.paths : [path];
+  if (typeof revision !== 'string' || (batch
+    ? !list(paths, 50, value => validPath(value) && value.length) || !paths.length
+    : !validPath(path) || (!create && !path.length))) return invalid('分类位置无效');
   if (!remove && (!text(name, 60) || !name.trim() ||
       (thumbnail !== undefined && thumbnail !== '' && !url(thumbnail)))) {
     return invalid('请输入分类名称和有效的图片地址');
   }
-  return db.runTransaction(async (transaction) => {
-    const doc = transaction.collection(categories).doc('tree');
+  return runCatalogTransaction(db, async (transaction) => {
+    const doc = categoryTreeDoc(transaction);
+    await lockCategoryTree(doc);
     const row = first(await doc.get());
     if (!Array.isArray(row?.items) || token(row.items) !== revision) return conflict();
+    if (remove) {
+      const uniquePaths = [...new Map(paths.map(value => [value.join('/'), value])).values()];
+      const result = await deleteCategories(db, row.items, uniquePaths);
+      if (result.code !== 'OK') return result;
+      await doc.update({ items: db.command.set(row.items) });
+      return batch ? result : ok(null);
+    }
     const parentPath = create ? path : path.slice(0, -1);
     let siblings = row.items;
     let parent;
@@ -96,22 +179,6 @@ async function saveCategory(db, event) {
     const index = path.at(-1);
     const node = create ? null : siblings[index];
     if (!create && !node?.name) return invalid('分类已不存在');
-    if (remove) {
-      if (node.children?.length) return invalid('请先删除或处理子分类');
-      const ids = [node.categoryId, node.groupId, node.id, node._id].filter(value =>
-        typeof value === 'string' && value || typeof value === 'number');
-      const keys = [...new Set(ids.flatMap(value => {
-        const number = Number(value);
-        return Number.isSafeInteger(number) && String(number) === String(value)
-          ? [String(value), number] : [String(value)];
-      }))];
-      if (keys.length) {
-        const filter = db.command.or(keys.flatMap(key => [{ categoryId: key }, { categoryIds: key }]));
-        const { data } = await transaction.collection('wholesale_goods').where(filter).limit(1).get();
-        if (data.length) return invalid('该分类仍有商品关联，请先调整商品分类');
-      }
-      siblings.splice(index, 1);
-    } else {
       const nextName = name.trim();
       const visible = normalizeCategories(row.items);
       const visibleParent = visible.find(item => item.path[0] === path[0]);
@@ -132,11 +199,10 @@ async function saveCategory(db, event) {
         if (wrapper) wrapper.name = nextName;
         if (thumbnail !== undefined) node.thumbnail = thumbnail;
       }
-    }
     await doc.update({ items: db.command.set(row.items) });
     return ok(null);
   });
 }
 
 module.exports = { options, listCategories, saveCategory, token, first, url, list,
-  findConfig, configValue };
+  findConfig, configValue, homeTabOptions, categoryTreeDoc, lockCategoryTree, categoryOptions, runCatalogTransaction };

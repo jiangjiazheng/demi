@@ -6,7 +6,12 @@ Page({
     nameValue: '',
   },
   onLoad(options) {
-    const { name } = options;
+    let name = options?.name || '';
+    try {
+      name = decodeURIComponent(name);
+    } catch {
+      name = String(options?.name || '');
+    }
     this.setData({
       nameValue: name,
     });
