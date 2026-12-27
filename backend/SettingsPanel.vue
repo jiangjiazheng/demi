@@ -118,7 +118,15 @@ function applySettings(data) {
     freeQtyThreshold: Number(data.settings.freeQtyThreshold ?? 5),
     freeQtySpuIds: Array.isArray(data.settings.freeQtySpuIds) ? [...data.settings.freeQtySpuIds] : [],
     deliveryRegionsText: Array.isArray(data.settings.deliveryRegions) ? data.settings.deliveryRegions.join('\n') : '',
+    excludedRegionsText: Array.isArray(data.settings.excludedRegions) ? data.settings.excludedRegions.join('\n') : '',
     outOfRegionPolicy: data.settings.outOfRegionPolicy === 'block' ? 'block' : 'charge',
+    distanceEnabled: data.settings.distanceEnabled === true,
+    amapMode: data.settings.amapMode === 'drive' ? 'drive' : 'region',
+    originAddress: typeof data.settings.originAddress === 'string' && data.settings.originAddress.trim()
+      ? data.settings.originAddress.trim() : '广州市花都区雅瑶综合市场 A10栋13档',
+    freeDriveMinutes: Number(data.settings.freeDriveMinutes ?? 30),
+    freeDistanceKm: Number(data.settings.freeDistanceKm ?? 0),
+    maxDistanceKm: Number(data.settings.maxDistanceKm ?? 0),
   };
 }
 
@@ -199,7 +207,14 @@ function settingsPayload(key, draft) {
         freeQtyThreshold: Number(draft.freeQtyThreshold),
         freeQtySpuIds: Array.isArray(draft.freeQtySpuIds) ? [...draft.freeQtySpuIds] : [],
         deliveryRegions: toLines(draft.deliveryRegionsText || ''),
+        excludedRegions: toLines(draft.excludedRegionsText || ''),
         outOfRegionPolicy: draft.outOfRegionPolicy === 'block' ? 'block' : 'charge',
+        distanceEnabled: Boolean(draft.distanceEnabled),
+        amapMode: draft.amapMode === 'drive' ? 'drive' : 'region',
+        originAddress: String(draft.originAddress || '').trim() || '广州市花都区雅瑶综合市场 A10栋13档',
+        freeDriveMinutes: Number(draft.freeDriveMinutes ?? 30),
+        freeDistanceKm: Math.round(Number(draft.freeDistanceKm ?? 0) * 10) / 10,
+        maxDistanceKm: Math.round(Number(draft.maxDistanceKm ?? 0) * 10) / 10,
       };
     default: throw new Error('未知的设置项');
   }
@@ -326,8 +341,8 @@ if (!props.busy) {
             title="开业期间建议选「开业活动免运费」，下单页与订单详情会显示活动文案；后续随时切换为「按规则收运费」。" />
           <el-form-item label="运费模式">
             <el-radio-group v-model="form.mode">
-              <el-radio-button label="promo_free">开业活动免运费</el-radio-button>
-              <el-radio-button label="rule">按规则收运费</el-radio-button>
+              <el-radio-button value="promo_free">开业活动免运费</el-radio-button>
+              <el-radio-button value="rule">按规则收运费</el-radio-button>
             </el-radio-group>
           </el-form-item>
           <el-form-item label="活动免运费文案（下单页与订单详情展示）">
@@ -350,16 +365,48 @@ if (!props.busy) {
             </el-checkbox-group>
             <p v-if="!promoAllGoods.length" style="color:#8c99a8;font-size:12px;">暂无可选在售商品</p>
           </el-form-item>
-          <el-form-item label="配送 / 免运地区范围（每行一个省/市/区名，如：花都区、广州市；留空表示不限地区）">
+          <el-form-item label="配送 / 免运地区范围（每行一个，支持用空格组合防撞词，如：花都区、白云区 人和；留空表示不限地区）">
             <el-input v-model="form.deliveryRegionsText" type="textarea" :rows="4"
-              placeholder="例如：\n花都区\n白云区\n广州市" style="max-width: 420px;" />
+              placeholder="例如：&#10;花都区&#10;白云区 人和&#10;白云区 江高" style="max-width: 420px;" />
+          </el-form-item>
+          <el-form-item label="排除地区（不享受近郊免运，每行一个，优先于上方范围）">
+            <el-input v-model="form.excludedRegionsText" type="textarea" :rows="3"
+              placeholder="例如：&#10;梯面&#10;赤坭" style="max-width: 420px;" />
           </el-form-item>
           <el-form-item label="超出地区范围处理方式">
             <el-radio-group v-model="form.outOfRegionPolicy">
-              <el-radio-button label="charge">按基础运费收费（不免运）</el-radio-button>
-              <el-radio-button label="block">暂不支持配送（拦截下单）</el-radio-button>
+              <el-radio-button value="charge">按运费规则收费（规则模式下满额/满件仍可免运）</el-radio-button>
+              <el-radio-button value="block">暂不支持配送（拦截下单）</el-radio-button>
             </el-radio-group>
           </el-form-item>
+          <el-divider content-position="left">高德精准地址识别（可选按车程计费）</el-divider>
+          <el-alert class="notice" type="info" :closable="false"
+            title="默认推荐「精确识别镇街并匹配上方免运地区」：客户没写镇名（如只填小区/村名），系统也会用高德查出真实街道/镇后再匹配上方免运列表；识别失败自动回退原地址关键词。按驾车车程/公里数功能保留为高级选项。" />
+          <el-form-item label="启用高德精准地址识别">
+            <el-switch v-model="form.distanceEnabled" />
+          </el-form-item>
+          <template v-if="form.distanceEnabled">
+            <el-form-item label="高德校验方式">
+              <el-radio-group v-model="form.amapMode">
+                <el-radio-button value="region">精确识别镇街匹配上方免运地区（推荐）</el-radio-button>
+                <el-radio-button value="drive">按驾车时长 / 公里数判定（高级预留）</el-radio-button>
+              </el-radio-group>
+            </el-form-item>
+            <template v-if="form.amapMode === 'drive'">
+              <el-form-item label="档口起点地址">
+                <el-input v-model="form.originAddress" :maxlength="120" placeholder="广州市花都区雅瑶综合市场 A10栋13档" style="max-width: 420px;" />
+              </el-form-item>
+              <el-form-item label="车程免运上限（分钟，填 0 关闭）">
+                <el-input-number v-model="form.freeDriveMinutes" :min="0" :max="300" :step="5" />
+              </el-form-item>
+              <el-form-item label="距离免运上限（公里，填 0 关闭；与车程满足其一即免运）">
+                <el-input-number v-model="form.freeDistanceKm" :min="0" :max="200" :precision="1" :step="1" />
+              </el-form-item>
+              <el-form-item label="最远配送距离（公里，填 0 不拦截）">
+                <el-input-number v-model="form.maxDistanceKm" :min="0" :max="1000" :precision="1" :step="5" />
+              </el-form-item>
+            </template>
+          </template>
         </template>
         <template v-else-if="selected === 'promotions'">
           <el-alert class="notice" type="info" :closable="false" title="调整专场商品的展示顺序，保存后小程序首页「立即订货」与轮播图专场立即生效。" />

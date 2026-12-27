@@ -13,6 +13,18 @@ const isOnSale = (value) => ![0, '0', false].includes(value);
 const ok = (data) => ({ code: 'OK', data });
 const invalid = (message) => ({ code: 'INVALID_REQUEST', message });
 
+function normalizeFreightUnits(raw) {
+  if (raw === undefined || raw === null || raw === '') return 1;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0 || n > 100) return 1;
+  return Math.round(n * 100) / 100;
+}
+
+function validFreightUnits(raw) {
+  return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 && raw <= 100 &&
+    Math.abs(Math.round(raw * 100) - raw * 100) < 1e-6;
+}
+
 function normalizeStoreId(row) {
   const rawId = row?.storeId == null || String(row.storeId).trim() === '' ? DEFAULT_STORE.id : String(row.storeId).trim();
   const rawName = typeof row?.storeName === 'string' && row.storeName.trim() ? row.storeName.trim() : DEFAULT_STORE.name;
@@ -103,6 +115,17 @@ function editable(row, pricingRows) {
     skuPoints: (Array.isArray(row.skuList) ? row.skuList : []).map((sku) => ({
       id: String(sku.skuId ?? ''), points: normalizePoints(sku.pointsPerUnit),
     })),
+    skuFreightUnits: (Array.isArray(row.skuList) ? row.skuList : []).map((sku) => ({
+      id: String(sku.skuId ?? ''), freightUnits: normalizeFreightUnits(sku.freightUnits),
+    })),
+    skuStocks: (Array.isArray(row.skuList) ? row.skuList : []).map((sku) => {
+      const raw = sku.stockInfo?.stockQuantity ?? sku.stockQuantity;
+      const stock = Number(raw);
+      return {
+        id: String(sku.skuId ?? ''),
+        stock: raw != null && raw !== '' && Number.isSafeInteger(stock) && stock >= 0 ? stock : 0,
+      };
+    }),
   };
 }
 
@@ -162,6 +185,87 @@ function updateSkuPoints(skuList, skuPoints) {
     return { ...sku, pointsPerUnit: next.points };
   });
   return result.some((entry) => !entry) ? null : result;
+}
+
+function updateSkuFreightUnits(skuList, skuFreightUnits) {
+  if (!Array.isArray(skuFreightUnits) || skuFreightUnits.length !== skuList?.length ||
+      new Set(skuFreightUnits.map((entry) => entry && String(entry.id))).size !== skuFreightUnits.length) return null;
+  const result = skuList.map((sku) => {
+    const next = skuFreightUnits.find((entry) => entry && String(entry.id) === String(sku.skuId));
+    if (!next || !validFreightUnits(next.freightUnits)) return null;
+    return { ...sku, freightUnits: Math.round(next.freightUnits * 100) / 100 };
+  });
+  return result.some((entry) => !entry) ? null : result;
+}
+
+function updateSkuStocks(skuList, skuStocks) {
+  if (!Array.isArray(skuStocks) || skuStocks.length !== skuList?.length ||
+      new Set(skuStocks.map((entry) => entry && String(entry.id))).size !== skuStocks.length) return null;
+  const result = skuList.map((sku) => {
+    const next = skuStocks.find((entry) => entry && String(entry.id) === String(sku.skuId));
+    if (!next || !Number.isSafeInteger(next.stock) || next.stock < 0 || next.stock > 999999) return null;
+    if (sku.stockInfo && typeof sku.stockInfo === 'object') {
+      return { ...sku, stockInfo: { ...sku.stockInfo, stockQuantity: next.stock } };
+    }
+    return { ...sku, stockQuantity: next.stock };
+  });
+  return result.some((entry) => !entry) ? null : result;
+}
+
+function appendNewSkus(row, baseSkuList, newSkus) {
+  if (!Array.isArray(newSkus) || newSkus.length < 1 || newSkus.length > 5) {
+    return { error: '单次最多新增 1 至 5 个规格' };
+  }
+  if (baseSkuList.length + newSkus.length > 10) {
+    return { error: '单个商品最多支持 10 个规格' };
+  }
+  const existingSpecList = Array.isArray(row.specList) ? JSON.parse(JSON.stringify(row.specList)) : [];
+  let specGroup = existingSpecList[0];
+  if (!specGroup) {
+    specGroup = { specId: `${row._id || 'goods'}-spec`, title: '规格', specValueList: [] };
+    existingSpecList.push(specGroup);
+  }
+  if (!Array.isArray(specGroup.specValueList)) specGroup.specValueList = [];
+  const existingNames = new Set(specGroup.specValueList.map((item) => String(item?.specValue || '').trim()));
+  const addedSkus = [];
+  for (const entry of newSkus) {
+    const name = typeof entry?.name === 'string' ? entry.name.trim() : '';
+    const price = entry?.price;
+    const stock = entry?.stock === undefined ? 0 : entry.stock;
+    const points = entry?.pointsPerUnit === undefined ? 0 : entry.pointsPerUnit;
+    const freightUnits = entry?.freightUnits === undefined ? 1 : entry.freightUnits;
+    if (!name || name.length > 80 || existingNames.has(name)) {
+      return { error: '新增规格名称须为 1 至 80 个字符且不能与现有规格重复' };
+    }
+    if (!Number.isSafeInteger(price) || price < 0) {
+      return { error: '新增规格单价须为非负整数分' };
+    }
+    if (!Number.isSafeInteger(stock) || stock < 0 || stock > 999999) {
+      return { error: '新增规格库存须为 0 至 999999 的整数' };
+    }
+    if (!Number.isSafeInteger(points) || points < 0 || points > 1000000) {
+      return { error: '新增规格赠送积分须为 0 至 1000000 的整数' };
+    }
+    if (!validFreightUnits(freightUnits)) {
+      return { error: '新增规格运费折算件数须为 0 至 100 的数字（最多两位小数）' };
+    }
+    const normalizedFreightUnits = Math.round(freightUnits * 100) / 100;
+    existingNames.add(name);
+    const suffix = randomUUID().slice(0, 8);
+    const specValueId = `${row._id || 'goods'}-val-${suffix}`;
+    const skuId = `${row._id || 'goods'}-sku-${suffix}`;
+    specGroup.specValueList.push({ specValueId, specValue: name });
+    addedSkus.push({
+      skuId,
+      specInfo: [{ specId: specGroup.specId, specValueId }],
+      price,
+      stockQuantity: stock,
+      lockedStockQuantity: 0,
+      ...(points > 0 ? { pointsPerUnit: points } : {}),
+      ...(normalizedFreightUnits !== 1 ? { freightUnits: normalizedFreightUnits } : {}),
+    });
+  }
+  return { specList: existingSpecList, skuList: baseSkuList.concat(addedSkus), addedSkus };
 }
 
 async function saveGoods(db, { id, value, revision }) {
@@ -269,6 +373,44 @@ async function saveGoods(db, { id, value, revision }) {
       if (!updated) return invalid('规格积分须为 0 至 1000000 的整数');
       nextSkuList = updated;
     }
+    if (value.skuStocks !== undefined && !same(previous.skuStocks, value.skuStocks)) {
+      const updated = updateSkuStocks(nextSkuList || row.skuList, value.skuStocks);
+      if (!updated) return invalid('规格库存须为 0 至 999999 的整数');
+      nextSkuList = updated;
+    }
+    if (value.skuFreightUnits !== undefined && !same(previous.skuFreightUnits, value.skuFreightUnits)) {
+      const updated = updateSkuFreightUnits(nextSkuList || row.skuList, value.skuFreightUnits);
+      if (!updated) return invalid('规格运费折算件数须为 0 至 100 的数字（最多两位小数）');
+      nextSkuList = updated;
+    }
+    if (Array.isArray(value.newSkus) && value.newSkus.length > 0) {
+      const appended = appendNewSkus(row, nextSkuList || row.skuList, value.newSkus);
+      if (appended.error) return invalid(appended.error);
+      nextSkuList = appended.skuList;
+      patch.specList = db.command.set(appended.specList);
+      const allPrices = nextSkuList.map((sku) => Number(sku.priceInfo?.find((e) => Number(e?.priceType) === 1)?.price ?? sku.price ?? 0));
+      patch.minSalePrice = Math.min(...allPrices);
+      patch.maxSalePrice = Math.max(...allPrices);
+      if (row.pricingRevision != null || !same(rows, [])) {
+        const baseRows = (same(previous.pricingRows, rows) ? previous.pricingRows : rows)
+          .map((r) => ({ role: r.role, minimum: r.minimum, prices: r.prices.map((p) => ({ id: p.id, price: p.price })) }));
+        const hasRetailBase = baseRows.some((r) => r.role === 'retail' && r.minimum === 1);
+        const addedEntries = appended.addedSkus.map((sku) => ({ id: sku.skuId, price: sku.price }));
+        if (hasRetailBase) {
+          for (const entryRow of baseRows) {
+            if (entryRow.role === 'retail' && entryRow.minimum === 1) {
+              entryRow.prices.push(...addedEntries);
+            } else if (nextTierMode !== 'per_sku') {
+              entryRow.prices.push(...addedEntries);
+            }
+          }
+        } else {
+          baseRows.push({ role: 'retail', minimum: 1, prices: nextSkuList.map((s) => ({ id: String(s.skuId), price: Number(s.priceInfo?.find((e) => Number(e?.priceType) === 1)?.price ?? s.price ?? 0) })) });
+        }
+        patch.pricingRevision = randomUUID();
+        await transaction.collection(rulesCollection).doc(id).set({ revision: patch.pricingRevision, rows: baseRows });
+      }
+    }
     if (nextSkuList) patch.skuList = db.command.set(nextSkuList);
     if (Object.keys(patch).length) await doc.update(patch);
     return ok(null);
@@ -277,7 +419,7 @@ async function saveGoods(db, { id, value, revision }) {
 
 const nonnegativeInteger = (value) => Number.isSafeInteger(value) && value >= 0;
 
-async function createGoods(db, { title, price, stock, pointsPerUnit, primaryImage = '', skus, storeId }) {
+async function createGoods(db, { title, price, stock, pointsPerUnit, freightUnits, primaryImage = '', skus, storeId }) {
   if (typeof title !== 'string' || !title.trim() || title.trim().length > 240 ||
       (primaryImage !== '' && !url(primaryImage))) return invalid('请检查商品名称和主图地址');
   const requestedStoreId = typeof storeId === 'string' && storeId.trim() ? storeId.trim() : DEFAULT_STORE.id;
@@ -285,7 +427,7 @@ async function createGoods(db, { title, price, stock, pointsPerUnit, primaryImag
   const targetStore = stores.find((entry) => entry.id === requestedStoreId);
   if (!targetStore || targetStore.enabled === false) return invalid('所选店铺不存在或已停用');
   const legacy = skus === undefined;
-  const entries = legacy ? [{ price, stock, pointsPerUnit }] : skus;
+  const entries = legacy ? [{ price, stock, pointsPerUnit, freightUnits }] : skus;
   if (!Array.isArray(entries) || entries.length < 1 || entries.length > 5) return invalid('请填写 1 至 5 款规格');
   const names = new Set();
   for (const [index, entry] of entries.entries()) {
@@ -294,6 +436,9 @@ async function createGoods(db, { title, price, stock, pointsPerUnit, primaryImag
     }
     if (entry.pointsPerUnit !== undefined && (!nonnegativeInteger(entry.pointsPerUnit) || entry.pointsPerUnit > 1000000)) {
       return invalid(`第 ${index + 1} 款的赠送积分须为 0 至 1000000 的整数`);
+    }
+    if (entry.freightUnits !== undefined && !validFreightUnits(entry.freightUnits)) {
+      return invalid(`第 ${index + 1} 款的运费折算件数须为 0 至 100 的数字（最多两位小数）`);
     }
     if (legacy) continue;
     const name = typeof entry.name === 'string' ? entry.name.trim() : '';
@@ -305,13 +450,17 @@ async function createGoods(db, { title, price, stock, pointsPerUnit, primaryImag
   const specId = `${id}-spec`;
   const specValueList = [...names].map((specValue, index) => ({ specValueId: `${id}-value-${index + 1}`, specValue }));
   const specList = legacy ? [] : [{ specId, title: '规格', specValueList }];
-  const skuList = entries.map(({ price, stock, pointsPerUnit: skuPts }, index) => ({
-    skuId: legacy ? id : `${id}-sku-${index + 1}`,
-    specInfo: legacy ? [] : [{ specId, specValueId: specValueList[index].specValueId }],
-    price,
-    stockQuantity: stock === undefined ? 1000 : stock,
-    ...(skuPts > 0 ? { pointsPerUnit: skuPts } : {}),
-  }));
+  const skuList = entries.map(({ price, stock, pointsPerUnit: skuPts, freightUnits: skuFreight }, index) => {
+    const normalizedFreight = skuFreight === undefined ? 1 : Math.round(skuFreight * 100) / 100;
+    return {
+      skuId: legacy ? id : `${id}-sku-${index + 1}`,
+      specInfo: legacy ? [] : [{ specId, specValueId: specValueList[index].specValueId }],
+      price,
+      stockQuantity: stock === undefined ? 1000 : stock,
+      ...(skuPts > 0 ? { pointsPerUnit: skuPts } : {}),
+      ...(normalizedFreight !== 1 ? { freightUnits: normalizedFreight } : {}),
+    };
+  });
   const prices = skuList.map((sku) => sku.price);
   return db.runTransaction(async (transaction) => {
     const sequence = transaction.collection('wholesale_number_sequences').doc('goods');

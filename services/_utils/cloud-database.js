@@ -242,12 +242,24 @@ export function createCloudDatabaseRequest(db, requestOrder) {
       storeId, storeName,
       price, stockQuantity: Number(sku.stockInfo?.stockQuantity ?? sku.stockQuantity) || 0,
       pointsPerUnit: Math.max(0, Math.floor(Number(sku.pointsPerUnit) || 0)),
+      freightUnits: normalizeFreightUnits(sku.freightUnits),
       specInfo: (sku.specInfo || []).map((spec) => {
         const type = (goods.specList || []).find((entry) => String(entry.specId) === String(spec.specId));
         const value = type?.specValueList?.find((entry) => String(entry.specValueId) === String(spec.specValueId));
         return { specTitle: spec.specTitle || type?.title || '', specValue: spec.specValue || value?.specValue || '' };
       }),
     };
+  }
+
+  function normalizeFreightUnits(raw) {
+    if (raw === undefined || raw === null || raw === '') return 1;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0 || n > 100) return 1;
+    return Math.round(n * 100) / 100;
+  }
+
+  function formatFreightUnits(hundredths) {
+    return Number((Math.max(0, hundredths) / 100).toFixed(2)).toString();
   }
 
   const validQuantity = (value) => Number.isSafeInteger(value) && value >= 1 && value <= 9999;
@@ -631,56 +643,167 @@ export function createCloudDatabaseRequest(db, requestOrder) {
     const spuSet = spuList.length ? new Set(spuList) : null;
     const regionList = Array.isArray(shippingRaw?.deliveryRegions)
       ? shippingRaw.deliveryRegions.map((v) => String(v || '').trim()).filter(Boolean) : [];
+    const excludedRegionList = Array.isArray(shippingRaw?.excludedRegions)
+      ? shippingRaw.excludedRegions.map((v) => String(v || '').trim()).filter(Boolean) : [];
+    const hasRegionRule = regionList.length > 0 || excludedRegionList.length > 0;
     const outOfRegionPolicy = shippingRaw?.outOfRegionPolicy === 'block' ? 'block' : 'charge';
     const addressText = address
       ? [address.provinceName, address.cityName, address.districtName, address.detailAddress]
         .filter((v) => typeof v === 'string' && v.trim()).join(' ')
       : '';
-    const isOutOfRegion = regionList.length > 0 && address && !regionList.some((r) => addressText.includes(r));
+    const matchesRegionPattern = (haystack, pattern) => {
+      if (!haystack || typeof pattern !== 'string') return false;
+      const tokens = pattern.split(/[\s/+]+/).filter(Boolean);
+      return tokens.length > 0 && tokens.every((token) => haystack.includes(token));
+    };
+    const isExcluded = excludedRegionList.length > 0 && Boolean(address) && excludedRegionList.some((p) => matchesRegionPattern(addressText, p));
+    const matchedDelivery = regionList.length > 0 ? regionList.some((p) => matchesRegionPattern(addressText, p)) : true;
+    const isOutOfRegion = Boolean(address) && (isExcluded || (regionList.length > 0 && !matchedDelivery));
     const formatYuan = (cents) => {
       const y = (Number(cents) || 0) / 100;
       return Number.isInteger(y) ? String(y) : y.toFixed(2);
     };
+    const isPickup = params.deliveryType === 'pickup';
+    const distanceEnabled = shippingRaw?.distanceEnabled === true;
+    const amapMode = shippingRaw?.amapMode === 'drive' ? 'drive' : 'region';
+    const freeDriveMinutes = Number.isSafeInteger(Number(shippingRaw?.freeDriveMinutes)) && Number(shippingRaw?.freeDriveMinutes) >= 0
+      ? Number(shippingRaw.freeDriveMinutes) : 30;
+    const freeDistanceKm = Number.isFinite(Number(shippingRaw?.freeDistanceKm)) && Number(shippingRaw?.freeDistanceKm) >= 0
+      ? Math.round(Number(shippingRaw.freeDistanceKm) * 10) / 10 : 0;
+    const maxDistanceKm = Number.isFinite(Number(shippingRaw?.maxDistanceKm)) && Number(shippingRaw?.maxDistanceKm) >= 0
+      ? Math.round(Number(shippingRaw.maxDistanceKm) * 10) / 10 : 0;
+    let estimate = null;
+    if (!isPickup && distanceEnabled && address && typeof requestOrder === 'function') {
+      try {
+        const res = await requestOrder('shipping.estimate', [{ address }]);
+        estimate = res?.data || null;
+      } catch {
+        estimate = null;
+      }
+    }
+    const resolvedAddr = (distanceEnabled && amapMode === 'region' && estimate?.resolvedAddress)
+      ? estimate.resolvedAddress : null;
+    const regionLabel = resolvedAddr?.districtName
+      ? `已识别：${resolvedAddr.districtName}${resolvedAddr.township || ''}`
+      : '';
+    const driving = (distanceEnabled && amapMode === 'drive' && estimate &&
+      Number.isFinite(estimate.durationMinutes) && Number.isFinite(estimate.distanceKm))
+      ? estimate : null;
+    const hasDriving = Boolean(driving);
+    let distDesc = '';
+    let effectiveHasRegionRule = hasRegionRule;
+    let effectiveOutOfRegion = isOutOfRegion;
+    let overMaxDistance = false;
+    if (hasDriving) {
+      distDesc = `距档口约${driving.distanceKm}公里（车程约${driving.durationMinutes}分钟）`;
+      if (maxDistanceKm > 0 && driving.distanceKm > maxDistanceKm) {
+        overMaxDistance = true;
+      } else {
+        const hasMinutes = freeDriveMinutes > 0;
+        const hasKm = freeDistanceKm > 0;
+        const isNearByDrive = (hasMinutes && hasKm)
+          ? (driving.durationMinutes <= freeDriveMinutes || driving.distanceKm <= freeDistanceKm)
+          : (hasMinutes ? driving.durationMinutes <= freeDriveMinutes : (hasKm ? driving.distanceKm <= freeDistanceKm : false));
+        effectiveHasRegionRule = hasMinutes || hasKm;
+        effectiveOutOfRegion = !isNearByDrive;
+      }
+    } else if (resolvedAddr) {
+      const expectedDistrict = typeof address?.districtName === 'string' ? address.districtName.trim() : '';
+      if (!expectedDistrict || !resolvedAddr.districtName || resolvedAddr.districtName === expectedDistrict) {
+        const mergedText = [
+          resolvedAddr.provinceName || address?.provinceName,
+          resolvedAddr.cityName || address?.cityName,
+          resolvedAddr.districtName || address?.districtName,
+          resolvedAddr.township,
+          address?.detailAddress,
+        ].filter((v) => typeof v === 'string' && v.trim()).join(' ');
+        const matchedExcl = excludedRegionList.length > 0 && excludedRegionList.some((p) => matchesRegionPattern(mergedText, p));
+        const matchedDeliv = regionList.length > 0 ? regionList.some((p) => matchesRegionPattern(mergedText, p)) : true;
+        effectiveOutOfRegion = matchedExcl || (regionList.length > 0 && !matchedDeliv);
+      }
+    }
+    const pickupAddress = typeof shippingRaw?.pickupAddress === 'string' && shippingRaw.pickupAddress.trim()
+      ? shippingRaw.pickupAddress.trim() : '广州市花都区雅瑶综合市场 A10栋13档';
     let settleType = 1;
     let deliveryFee = 0;
     let deliveryFeeLabel = shippingPromoLabel;
     let deliveryFeeHint = '';
-    if (isOutOfRegion && outOfRegionPolicy === 'block') {
+    if (isPickup) {
+      settleType = 1;
+      deliveryFee = 0;
+      deliveryFeeLabel = '到店自提免运费';
+      deliveryFeeHint = '';
+    } else if (overMaxDistance) {
       settleType = 0;
       deliveryFee = 0;
       deliveryFeeLabel = '超出配送范围';
-      deliveryFeeHint = '当前收货地址不在配送范围内，请更换地址或联系客服';
-    } else if (isOutOfRegion) {
-      deliveryFee = shippingBaseFee;
-      deliveryFeeLabel = '';
-      deliveryFeeHint = '当前地址超出免运地区，按基础运费收取';
-    } else if (shippingMode === 'rule' && shippingBaseFee > 0) {
-      let eligibleQty = 0;
+      deliveryFeeHint = `${distDesc}，超出${maxDistanceKm}公里配送范围，请联系客服`;
+    } else if (effectiveOutOfRegion && outOfRegionPolicy === 'block') {
+      settleType = 0;
+      deliveryFee = 0;
+      deliveryFeeLabel = '超出配送范围';
+      deliveryFeeHint = hasDriving
+        ? `${distDesc}，超出配送范围，请联系客服`
+        : '当前收货地址不在配送范围内，请更换地址或联系客服';
+    } else if (shippingMode === 'promo_free') {
+      if (effectiveOutOfRegion) {
+        deliveryFee = shippingBaseFee;
+        deliveryFeeLabel = '';
+        deliveryFeeHint = hasDriving
+          ? `${distDesc}，超出免运范围，按基础运费收取`
+          : '当前地址超出免运地区，按基础运费收取';
+      } else if (hasDriving) {
+        deliveryFeeHint = distDesc;
+      } else if (regionLabel) {
+        deliveryFeeHint = regionLabel;
+      }
+    } else if (shippingBaseFee <= 0) {
+      deliveryFeeLabel = '免运费';
+      if (hasDriving) deliveryFeeHint = distDesc;
+    } else if (effectiveHasRegionRule && address && !effectiveOutOfRegion) {
+      deliveryFee = 0;
+      deliveryFeeLabel = '近郊免运费';
+      deliveryFeeHint = hasDriving ? distDesc : regionLabel;
+    } else {
+      const freeQtyHundredths = freeQty * 100;
+      let eligibleHundredths = 0;
       for (const group of storeGoodsList) {
         for (const item of group.skuDetailVos || []) {
           if (!spuSet || spuSet.has(String(item.spuId || ''))) {
-            eligibleQty += Math.max(0, Number(item.quantity) || 0);
+            const qty = Math.max(0, Number(item.quantity) || 0);
+            const unitHundredths = Math.round(normalizeFreightUnits(item.freightUnits) * 100);
+            eligibleHundredths += qty * unitHundredths;
           }
         }
       }
       if (freeAmt > 0 && totalAmount >= freeAmt) {
         deliveryFee = 0;
         deliveryFeeLabel = `满¥${formatYuan(freeAmt)}免运费`;
-      } else if (freeQty > 0 && eligibleQty >= freeQty) {
+        if (hasDriving) deliveryFeeHint = distDesc;
+      } else if (freeQty > 0 && eligibleHundredths >= freeQtyHundredths) {
         deliveryFee = 0;
         deliveryFeeLabel = spuSet ? `指定商品满${freeQty}件免运费` : `满${freeQty}件免运费`;
+        if (hasDriving) deliveryFeeHint = distDesc;
       } else {
         deliveryFee = shippingBaseFee;
         deliveryFeeLabel = '';
         const hints = [];
         if (freeAmt > 0) hints.push(`再买¥${formatYuan(freeAmt - totalAmount)}`);
-        if (freeQty > 0) hints.push(spuSet ? `再选${freeQty - eligibleQty}件指定商品` : `再买${freeQty - eligibleQty}件`);
-        if (hints.length) deliveryFeeHint = `${hints.join('或')}即可免运费`;
+        if (freeQty > 0) {
+          const needText = formatFreightUnits(freeQtyHundredths - eligibleHundredths);
+          hints.push(spuSet ? `再选${needText}件指定商品` : `再买${needText}件`);
+        }
+        const prefix = hasDriving
+          ? `${distDesc}，`
+          : (effectiveOutOfRegion ? `${regionLabel ? `${regionLabel}，` : ''}超出近郊免运范围，` : '');
+        deliveryFeeHint = hints.length
+          ? `${prefix}${hints.join('或')}即可免运费`
+          : (hasDriving ? `${distDesc}，按基础运费收取` : (effectiveOutOfRegion ? `${regionLabel ? `${regionLabel}，` : ''}超出近郊免运范围，按基础运费收取` : ''));
       }
-    } else if (shippingMode === 'rule') {
-      deliveryFeeLabel = '免运费';
     }
     return { settleType, paymentMethod, storeGoodsList, totalAmount,
+      deliveryType: isPickup ? 'pickup' : 'delivery',
+      pickupAddress,
       totalPayAmount: totalAmount + deliveryFee, totalDeliveryFee: deliveryFee,
       deliveryFeeLabel, deliveryFeeHint,
       totalPlannedPoints,
@@ -690,27 +813,57 @@ export function createCloudDatabaseRequest(db, requestOrder) {
   }
 
   function orderView(row) {
-    const buttons = (row.buttonVOs || []).filter((button) => ![2, 3, 7].includes(Number(button.type)));
+    const status = Number(row.orderStatus);
+    let rawStatusName = row.orderStatusName;
+    if (status === 50) rawStatusName = '订单完成';
+    else if (status === 40 && rawStatusName === '部分退货') {
+      rawStatusName = row.merchantDeliveredAt ? '已交货·待结算' : '送货中';
+    } else if (rawStatusName === '待商家确认') rawStatusName = '待确认';
+    const isPendingConfirm = Number(row.orderStatus) === 10 && !row.merchantConfirmedAt && rawStatusName === '待确认';
+    const buttons = (row.buttonVOs || []).filter((button) => ![2, 3, 4, 7, 9, 13].includes(Number(button.type)));
     const canCancel = Number(row.orderStatus) === 10 && row.paymentMethod === 'offline' &&
       row.payStatus === 0 && row.paidAmount === 0 && !row.merchantDispatchedAt &&
       row.cancelRequest?.status !== 'pending' && Array.isArray(row.orderItemVOs) &&
       row.orderItemVOs.length > 0 && row.orderItemVOs.every(item => item.goodsDocumentId);
     if (canCancel) {
       if (row.merchantConfirmedAt) buttons.push({ type: 12, name: '申请取消' });
-      else if (row.orderStatusName === '待商家确认') buttons.push({ type: 2, name: '取消订单' });
+      else if (rawStatusName === '待确认') buttons.push({ type: 2, name: '取消订单' });
+    }
+    const hasReturnableItems = Array.isArray(row.orderItemVOs) &&
+      row.orderItemVOs.some((item) => (Number(item.buyQuantity) || 0) > (Number(item.returnedQuantity) || 0));
+    const canApplyReturn = [40, 50].includes(Number(row.orderStatus)) &&
+      row.paymentMethod === 'offline' && !row.hiddenByUser &&
+      (!row.archivedByMerchant || Number(row.orderStatus) === 50) &&
+      row.cancelRequest?.status !== 'pending' &&
+      !(Number(row.orderStatus) === 40 && !row.merchantDeliveredAt && (Number(row.payStatus) !== 0 || Number(row.paidAmount) !== 0)) &&
+      hasReturnableItems &&
+      row.orderItemVOs.every((item) => typeof item.goodsDocumentId === 'string' && item.goodsDocumentId &&
+        typeof item.skuId === 'string' && item.skuId && Number.isSafeInteger(item.buyQuantity) && item.buyQuantity > 0);
+    const returnPending = row.returnRequest?.status === 'pending';
+    if (returnPending) {
+      buttons.push({ type: 13, name: '撤销退货', primary: false });
+    } else if (canApplyReturn) {
+      buttons.push({ type: 4, name: '申请退货', primary: false });
     }
     // 线上支付订单预留由客户确认完成（线下收款订单由商家在后台确认完成）
     if (row.paymentMethod === 'wechat' && Number(row.orderStatus) === 40 && Number(row.payStatus) === 2 && !row.archivedByMerchant) {
       buttons.push({ type: 3, name: '确认收货', primary: true });
     }
-    const orderStatusName = row.cancelRequest?.status === 'pending' ? '取消申请待审核' :
+    const baseStatusName = row.cancelRequest?.status === 'pending' ? '取消申请待审核' :
       row.cancelRequest?.status === 'rejected' && Number(row.orderStatus) === 10
-        ? (row.orderStatusName || '待发货') + '（取消申请未通过）' : row.orderStatusName;
-    if ([50, '50', 80, '80'].includes(row.orderStatus) && !row.hiddenByUser) {
+        ? (rawStatusName || '待发货') + '（取消申请未通过）' : rawStatusName;
+    const returnStatusName = returnPending ? '退货审核中' : '';
+    if ([50, '50', 80, '80', 90, '90'].includes(row.orderStatus) && !row.hiddenByUser &&
+        !returnPending && !(row.refundDueAmount > 0) &&
+        !(row.refundDueAmount != null && row.unpaidAmount > 0)) {
       buttons.push({ type: 7, name: '删除订单', primary: false });
     }
+    if (!isPendingConfirm && Array.isArray(row.orderItemVOs) && row.orderItemVOs.length > 0) {
+      buttons.push({ type: 9, name: '再次购买', primary: !buttons.some((b) => b.primary) });
+    }
     return { ...clean(row), logisticsVO: row.logisticsVO ?? {}, paymentVO: row.paymentVO ?? {},
-      orderItemVOs: row.orderItemVOs ?? [], orderStatusName, buttonVOs: buttons, orderId: row.orderId || row._id };
+      orderItemVOs: row.orderItemVOs ?? [], orderStatusName: baseStatusName, returnStatusName,
+      buttonVOs: buttons, orderId: row.orderId || row._id };
   }
 
   function rightsView(row) {

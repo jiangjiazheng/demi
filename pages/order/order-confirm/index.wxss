@@ -5,6 +5,70 @@
   min-height: 100vh;
 }
 
+.delivery-switch-card {
+  display: flex;
+  gap: 16rpx;
+  margin: 0 24rpx 20rpx;
+  padding: 8rpx;
+  background: #e9eff5;
+  border-radius: 16rpx;
+}
+
+.delivery-switch-item {
+  flex: 1;
+  height: 68rpx;
+  line-height: 68rpx;
+  text-align: center;
+  font-size: 26rpx;
+  font-weight: 500;
+  color: #4f6174;
+  border-radius: 12rpx;
+}
+
+.delivery-switch-item.is-active {
+  background: #ffffff;
+  color: #134e7a;
+  font-weight: 700;
+  box-shadow: 0 2rpx 8rpx rgba(19, 78, 122, 0.1);
+}
+
+.pickup-card {
+  margin: 0 24rpx 20rpx;
+  padding: 12rpx 24rpx;
+  background: #ffffff;
+  border-radius: 16rpx;
+}
+
+.pickup-card__row {
+  display: flex;
+  align-items: center;
+  padding: 18rpx 0;
+  font-size: 28rpx;
+  border-bottom: 1rpx solid #f1f4f7;
+}
+
+.pickup-card__row:last-child {
+  border-bottom: none;
+}
+
+.pickup-card__label {
+  width: 140rpx;
+  color: #6b7a8c;
+  flex-shrink: 0;
+}
+
+.pickup-card__addr {
+  flex: 1;
+  color: #1a2233;
+  line-height: 1.45;
+}
+
+.pickup-card__input {
+  flex: 1;
+  color: #1a2233;
+  font-size: 28rpx;
+}
+
 .order-sure .wx-pay-cover {
   position: fixed;
   left: 0;

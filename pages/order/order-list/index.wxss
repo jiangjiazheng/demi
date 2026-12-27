@@ -91,6 +91,9 @@ wr-order-goods-card:not(:first-child) .wr-goods-card {
 .page-container .order-number {
   color: #666666;
   font-size: 28rpx;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .t-class-indicator {
   color: #b9b9b9 !important;

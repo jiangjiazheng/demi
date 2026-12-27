@@ -165,6 +165,24 @@
   font-size: 24rpx;
   margin: 0;
 }
+.wr-goods-card__return {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8rpx;
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  line-height: 34rpx;
+  color: #595959;
+}
+
+.wr-goods-card__return-tag {
+  padding: 0 10rpx;
+  border-radius: 6rpx;
+  color: #a23b10;
+  background: #fff0e6;
+}
+
 .wr-goods-card__num {
   white-space: nowrap;
   order: 4;

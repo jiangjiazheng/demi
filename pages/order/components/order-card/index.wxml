@@ -8,7 +8,10 @@
       </block>
       <slot wx:else name="top-left" />
     </view>
-    <view wx:if="{{!useTopRightSlot}}" class="order-status">{{order.statusDesc}}</view>
+    <view wx:if="{{!useTopRightSlot}}" class="order-status">
+      <text>{{order.statusDesc}}</text>
+      <text wx:if="{{order.returnStatusName}}"> · {{order.returnStatusName}}</text>
+    </view>
     <slot wx:else name="top-right" />
   </view>
   <view class="slot-wrapper">

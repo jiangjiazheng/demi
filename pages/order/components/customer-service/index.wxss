@@ -46,3 +46,14 @@
   top: -17rpx;
   margin-bottom: 2rpx;
 }
+.dialog--customer-service .options .contact-btn {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  font-weight: normal;
+}
+.dialog--customer-service .options .contact-btn::after {
+  border: none;
+}
