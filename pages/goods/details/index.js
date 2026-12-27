@@ -152,7 +152,7 @@ Page({
       },
     ],
     storeLogo: `${imgPrefix}common/store-logo.png`,
-    storeName: '德米优供',
+    storeName: '云mall标准版旗舰店',
     jumpArray: [
       {
         title: '首页',

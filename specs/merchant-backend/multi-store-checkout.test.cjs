@@ -14,14 +14,12 @@ function loadOrderIndex() {
     '@cloudbase/node-sdk': { init() { throw new Error('unexpected init'); } },
     './order-number': require('../../cloudfunctions/wholesale_order/order-number'),
     './cancellation': require('../../cloudfunctions/wholesale_order/cancellation'),
-    './return-request': require('../../cloudfunctions/wholesale_order/return-request'),
     './checkout': require('../../cloudfunctions/wholesale_order/checkout'),
     './pricing-reference': require('../../cloudfunctions/wholesale_order/pricing-reference'),
     './pricing': require('../../cloudfunctions/wholesale_order/pricing'),
     './pricing-rules': require('../../cloudfunctions/wholesale_order/pricing-rules'),
     './points': require('../../cloudfunctions/wholesale_order/points'),
     './tos': require('../../cloudfunctions/wholesale_order/tos'),
-    './amap': require('../../cloudfunctions/wholesale_order/amap'),
   };
   runInNewContext(readFileSync(resolve(__dirname, '../../cloudfunctions/wholesale_order/index.js'), 'utf8'), {
     exports,
@@ -408,12 +406,10 @@ test('offline orders are completed by merchant via orders.complete while online 
 
   const db = makeDb(store);
 
-  // Offline order cannot be completed before merchant confirms
-  store.wholesale_orders.off1.orderStatus = 10;
-  const beforeConfirm = await handleRequest(db, 'admin-1', { action: 'orders.complete', orderNo: 'OFF001' });
-  assert.equal(beforeConfirm.code, 'INVALID_REQUEST');
-  assert.match(beforeConfirm.message, /先确认接单/);
-  store.wholesale_orders.off1.orderStatus = 40;
+  // Offline order cannot be completed before delivery
+  const beforeDeliver = await handleRequest(db, 'admin-1', { action: 'orders.complete', orderNo: 'OFF001' });
+  assert.equal(beforeDeliver.code, 'INVALID_REQUEST');
+  assert.match(beforeDeliver.message, /先确认交货/);
 
   // Customer cannot confirmReceived on offline order
   await assert.rejects(
@@ -426,7 +422,7 @@ test('offline orders are completed by merchant via orders.complete while online 
   const completed = await handleRequest(db, 'admin-1', { action: 'orders.complete', orderNo: 'OFF001' });
   assert.equal(completed.code, 'OK');
   assert.equal(store.wholesale_orders.off1.orderStatus, 50);
-  assert.equal(store.wholesale_orders.off1.orderStatusName, '订单完成');
+  assert.equal(store.wholesale_orders.off1.orderStatusName, '交易完成');
   assert.equal(store.wholesale_orders.off1.payStatus, 2);
   assert.equal(store.wholesale_orders.off1.paidAmount, 5000);
   assert.equal(store.wholesale_orders.off1.unpaidAmount, 0);

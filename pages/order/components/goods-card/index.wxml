@@ -30,11 +30,6 @@
 				<view wx:if="{{ goods.specs && goods.specs.length > 0 && !goods.hideKey.specs }}" class="wr-goods-card__specs__desc specs-class" bind:tap="clickSpecsHandle">
 					<view class="wr-goods-card__specs__desc-text">{{ goods.specs }}</view>
 				</view>
-				<view wx:if="{{goods.returnedQuantity > 0}}" class="wr-goods-card__return">
-					<text class="wr-goods-card__return-tag">已退 {{goods.returnedQuantity}}</text>
-					<text wx:if="{{goods.returnedQuantity >= goods.num}}">已全部退货</text>
-					<text wx:else>剩余 {{goods.num - goods.returnedQuantity}}</text>
-				</view>
 				<view class="goods_tips" wx:if="{{goods.stockQuantity !== 0 && goods.quantity >= goods.stockQuantity}}">库存不足</view>
 			</view>
 
@@ -61,7 +56,7 @@
 					</view>
 					<slot name="origin-price" />
 					<view wx:if="{{goods.num && !goods.hideKey.num}}" class="wr-goods-card__num num-class">
-						<text class="wr-goods-card__num__prefix">{{goods.returnedQuantity > 0 ? '原订 ' : 'x '}}</text>
+						<text class="wr-goods-card__num__prefix">x </text>
 						{{ goods.num }}
 					</view>
 				</block>

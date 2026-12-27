@@ -15,7 +15,7 @@
 			  bindtap="onCall"
 			>呼叫 {{phoneNumber}}
 			</view>
-			<button class="option main online contact-btn" open-type="contact" hover-class="text-btn--active" bindtap="onDialogClose">在线客服</button>
+			<view class="option main online" hover-class="text-btn--active" bindtap="onCallOnlineService">在线客服</view>
 			<view class="option" hover-class="text-btn--active" bindtap="onDialogClose">取消</view>
 		</view>
 	</view>

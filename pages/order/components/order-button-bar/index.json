@@ -3,9 +3,6 @@
   "usingComponents": {
     "t-button": "tdesign-miniprogram/button/button",
     "t-toast": "tdesign-miniprogram/toast/toast",
-    "t-dialog": "tdesign-miniprogram/dialog/dialog",
-    "t-popup": "tdesign-miniprogram/popup/popup",
-    "t-stepper": "tdesign-miniprogram/stepper/stepper",
-    "t-icon": "tdesign-miniprogram/icon/icon"
+    "t-dialog": "tdesign-miniprogram/dialog/dialog"
   }
 }

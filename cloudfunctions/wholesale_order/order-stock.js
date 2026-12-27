@@ -16,22 +16,11 @@ function groupOrderItems(items) {
   return products;
 }
 
-function remainingLockedItems(items) {
-  if (!groupOrderItems(items)) return null;
-  const remaining = [];
-  for (const item of items) {
-    const released = item.preDeliveryReturnedQuantity ?? 0;
-    if (!Number.isSafeInteger(released) || released < 0 || released > item.buyQuantity) return null;
-    if (released < item.buyQuantity) remaining.push({ ...item, buyQuantity: item.buyQuantity - released });
-  }
-  return remaining;
-}
-
 async function releaseOrConsume(db, transaction, items, release) {
   const products = groupOrderItems(items);
   if (!products) return false;
   const updates = [];
-  for (const [id, skus] of [...products.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [id, skus] of products) {
     const ref = transaction.collection('wholesale_goods').doc(id);
     const product = first(await ref.get());
     if (!Array.isArray(product?.skuList)) return false;
@@ -56,4 +45,4 @@ async function releaseOrConsume(db, transaction, items, release) {
   return true;
 }
 
-module.exports = { remainingLockedItems, groupOrderItems, releaseOrConsume };
+module.exports = { groupOrderItems, releaseOrConsume };

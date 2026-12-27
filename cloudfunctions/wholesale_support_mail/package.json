@@ -4,7 +4,6 @@
   "private": true,
   "main": "index.js",
   "dependencies": {
-    "fast-xml-parser": "^5.3.6",
     "nodemailer": "^8.0.0",
     "wx-server-sdk": "5.0.1-beta.1"
   }

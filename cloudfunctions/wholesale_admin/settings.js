@@ -20,14 +20,7 @@ const shippingDefaults = {
   freeQtyThreshold: 5,
   freeQtySpuIds: [],
   deliveryRegions: [],
-  excludedRegions: [],
   outOfRegionPolicy: 'charge',
-  distanceEnabled: false,
-  amapMode: 'region',
-  originAddress: '广州市花都区雅瑶综合市场 A10栋13档',
-  freeDriveMinutes: 30,
-  freeDistanceKm: 0,
-  maxDistanceKm: 0,
 };
 
 function shippingFields(raw) {
@@ -45,21 +38,7 @@ function shippingFields(raw) {
     deliveryRegions: Array.isArray(raw.deliveryRegions)
       ? [...new Set(raw.deliveryRegions.map((v) => String(v || '').trim().slice(0, 32)).filter(Boolean))].slice(0, 50)
       : [],
-    excludedRegions: Array.isArray(raw.excludedRegions)
-      ? [...new Set(raw.excludedRegions.map((v) => String(v || '').trim().slice(0, 32)).filter(Boolean))].slice(0, 50)
-      : [],
     outOfRegionPolicy: raw.outOfRegionPolicy === 'block' ? 'block' : 'charge',
-    distanceEnabled: raw.distanceEnabled === true,
-    amapMode: raw.amapMode === 'drive' ? 'drive' : 'region',
-    originAddress: typeof raw.originAddress === 'string' && raw.originAddress.trim()
-      ? raw.originAddress.trim().slice(0, 120)
-      : shippingDefaults.originAddress,
-    freeDriveMinutes: Number.isSafeInteger(Number(raw.freeDriveMinutes)) && Number(raw.freeDriveMinutes) >= 0 && Number(raw.freeDriveMinutes) <= 300
-      ? Number(raw.freeDriveMinutes) : shippingDefaults.freeDriveMinutes,
-    freeDistanceKm: Number.isFinite(Number(raw.freeDistanceKm)) && Number(raw.freeDistanceKm) >= 0 && Number(raw.freeDistanceKm) <= 200
-      ? Math.round(Number(raw.freeDistanceKm) * 10) / 10 : shippingDefaults.freeDistanceKm,
-    maxDistanceKm: Number.isFinite(Number(raw.maxDistanceKm)) && Number(raw.maxDistanceKm) >= 0 && Number(raw.maxDistanceKm) <= 1000
-      ? Math.round(Number(raw.maxDistanceKm) * 10) / 10 : shippingDefaults.maxDistanceKm,
   };
 }
 
@@ -74,25 +53,8 @@ function mergeShipping(value) {
   const regions = value.deliveryRegions === undefined ? [] : value.deliveryRegions;
   if (!Array.isArray(regions) || regions.length > 50 ||
       regions.some((r) => typeof r !== 'string' || !r.trim() || r.trim().length > 32)) return null;
-  const excluded = value.excludedRegions === undefined ? [] : value.excludedRegions;
-  if (!Array.isArray(excluded) || excluded.length > 50 ||
-      excluded.some((r) => typeof r !== 'string' || !r.trim() || r.trim().length > 32)) return null;
   const policy = value.outOfRegionPolicy === undefined ? 'charge' : value.outOfRegionPolicy;
   if (!['charge', 'block'].includes(policy)) return null;
-  const distanceEnabled = value.distanceEnabled === undefined ? false : value.distanceEnabled;
-  if (typeof distanceEnabled !== 'boolean') return null;
-  const amapMode = value.amapMode === undefined ? 'region' : value.amapMode;
-  if (!['region', 'drive'].includes(amapMode)) return null;
-  const originAddress = value.originAddress === undefined ? shippingDefaults.originAddress : value.originAddress;
-  if (typeof originAddress !== 'string' || !originAddress.trim() || originAddress.trim().length > 120) return null;
-  const freeDriveMinutes = value.freeDriveMinutes === undefined ? shippingDefaults.freeDriveMinutes : value.freeDriveMinutes;
-  if (!Number.isSafeInteger(freeDriveMinutes) || freeDriveMinutes < 0 || freeDriveMinutes > 300) return null;
-  const validKm = (num, max) => typeof num === 'number' && Number.isFinite(num) && num >= 0 && num <= max &&
-    Math.abs(Math.round(num * 10) - num * 10) < 1e-6;
-  const freeDistanceKm = value.freeDistanceKm === undefined ? shippingDefaults.freeDistanceKm : value.freeDistanceKm;
-  if (!validKm(freeDistanceKm, 200)) return null;
-  const maxDistanceKm = value.maxDistanceKm === undefined ? shippingDefaults.maxDistanceKm : value.maxDistanceKm;
-  if (!validKm(maxDistanceKm, 1000)) return null;
   return {
     mode: value.mode,
     promoLabel: value.promoLabel.trim(),
@@ -101,14 +63,7 @@ function mergeShipping(value) {
     freeQtyThreshold: value.freeQtyThreshold,
     freeQtySpuIds: [...new Set(value.freeQtySpuIds.map((id) => id.trim()))],
     deliveryRegions: [...new Set(regions.map((r) => r.trim()))],
-    excludedRegions: [...new Set(excluded.map((r) => r.trim()))],
     outOfRegionPolicy: policy,
-    distanceEnabled,
-    amapMode,
-    originAddress: originAddress.trim(),
-    freeDriveMinutes,
-    freeDistanceKm: Math.round(freeDistanceKm * 10) / 10,
-    maxDistanceKm: Math.round(maxDistanceKm * 10) / 10,
   };
 }
 

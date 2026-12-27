@@ -1,8 +1,8 @@
 const { customerPricing, listCustomerPricing, listCustomerDirectory, manageRoles } = require('./customer-pricing');
-const { receiveOffline, refundOffline } = require('./payments');
+const { receiveOffline } = require('./payments');
 const { fulfill } = require('./fulfillment');
 const { adjustCustomerPoints } = require('./points');
-const fulfillmentActions = ['orders.prepare', 'orders.dispatch', 'orders.deliver', 'orders.complete', 'orders.return', 'orders.rejectReturn', 'orders.cancel', 'orders.approveCancel', 'orders.rejectCancel', 'orders.updateEta'];
+const fulfillmentActions = ['orders.prepare', 'orders.dispatch', 'orders.deliver', 'orders.complete', 'orders.return', 'orders.cancel', 'orders.approveCancel', 'orders.rejectCancel'];
 const { listGoods, detailGoods, saveGoods, createGoods, archiveGoods, removeGoodsBatch } = require('./goods');
 
 const { first, listCategories, saveCategory } = require('./catalog');
@@ -12,19 +12,14 @@ const { manageStores } = require('./stores');
 const { createGoodsImageUpload } = require('./tos');
 
 const summaryFields = [
-  'orderNo', 'createTime', 'orderStatus', 'orderStatusName', 'deliveryType', 'pickupAddress', 'estimatedDeliveryTime',
-  'merchantConfirmedAt', 'merchantPreparedAt', 'merchantDispatchedAt', 'merchantDeliveredAt', 'merchantCompletedAt', 'customerCompletedAt', 'merchantReturnedAt', 'merchantPartialReturnedAt', 'cancelRequest', 'returnRequest', 'archivedByMerchant', 'storeName',
-  'totalAmount', 'freightFee', 'paymentAmount', 'paidAmount', 'unpaidAmount', 'returnedAmount', 'payStatus', 'paymentMethod', 'payType',
-  'originalPaymentAmount', 'refundedAmount', 'refundDueAmount',
+  'orderNo', 'createTime', 'orderStatus', 'orderStatusName', 'merchantConfirmedAt', 'merchantPreparedAt', 'merchantDispatchedAt', 'merchantDeliveredAt', 'merchantCompletedAt', 'customerCompletedAt', 'merchantReturnedAt', 'merchantPartialReturnedAt', 'cancelRequest', 'archivedByMerchant', 'storeName',
+  'totalAmount', 'paymentAmount', 'paidAmount', 'unpaidAmount', 'returnedAmount', 'payStatus', 'paymentMethod', 'payType',
   'plannedPoints', 'pointsGrantedAmount', 'pointsGrantedAt', 'pointsClawedBackAmount', 'pointsClawedBackAt',
 ];
-const detailFields = [...summaryFields, 'orderItemVOs', 'logisticsVO', 'remark', 'returnRecords', 'refundRecords'];
+const detailFields = [...summaryFields, 'orderItemVOs', 'logisticsVO', 'remark', 'returnRecords'];
 
 function select(record, keys) {
-  return Object.fromEntries(keys.map((key) => [
-    key,
-    key === 'orderStatusName' && record[key] === '待商家确认' ? '待确认' : record[key],
-  ]));
+  return Object.fromEntries(keys.map((key) => [key, record[key]]));
 }
 
 function orderTime(row) {
@@ -57,41 +52,17 @@ async function updateOrder(db, orders, filter, event, uid) {
     const row = first(await doc.get());
     if (!row) return { code: 'NOT_FOUND', message: '订单不存在' };
     if (action === 'orders.receiveOffline') return receiveOffline(transaction, doc, row, event, uid);
-    if (action === 'orders.refundOffline') return refundOffline(db, doc, row, event, uid);
     if (fulfillmentActions.includes(action)) return fulfill(db, transaction, doc, row, event, uid);
     if (action === 'orders.restore' && row.archivedByMerchant) await doc.update({ archivedByMerchant: false });
     if (action === 'orders.confirm' && !row.merchantConfirmedAt) {
-      if (Number(row.orderStatus) !== 10 || !['待确认', '待商家确认'].includes(row.orderStatusName) || row.archivedByMerchant) {
+      if (Number(row.orderStatus) !== 10 || row.orderStatusName !== '待商家确认' || row.archivedByMerchant) {
         return { code: 'INVALID_REQUEST', message: '当前订单无法确认' };
       }
-      const rawEta = event.estimatedDeliveryTime;
-      if (rawEta !== undefined && typeof rawEta !== 'string') {
-        return { code: 'INVALID_REQUEST', message: '预计送达时间格式无效' };
-      }
-      const eta = typeof rawEta === 'string' ? rawEta.trim() : '';
-      if (eta.length > 60) {
-        return { code: 'INVALID_REQUEST', message: '预计送达时间最多 60 字' };
-      }
-      const now = Date.now();
-      const patch = {
-        orderStatus: 40,
-        orderStatusName: '送货中',
-        merchantConfirmedAt: now,
-        merchantPreparedAt: now,
-        merchantDispatchedAt: now,
-        merchantDispatchedBy: uid,
-        ...(eta ? { estimatedDeliveryTime: eta } : {}),
-      };
+      const patch = { merchantConfirmedAt: Date.now(), orderStatusName: '待发货' };
       await doc.update(patch);
       return { code: 'OK', data: { order: select({ ...row, ...patch }, summaryFields) } };
     }
     if (action === 'orders.remove' && !row.archivedByMerchant) {
-      if (row.returnRequest?.status === 'pending') {
-        return { code: 'INVALID_REQUEST', message: '请先处理客户退货申请' };
-      }
-      if (row.refundDueAmount > 0 || (row.refundDueAmount != null && row.unpaidAmount > 0)) {
-        return { code: 'INVALID_REQUEST', message: '请先结清待收或待退款金额' };
-      }
       if (![50, 80, 90].includes(Number(row.orderStatus))) {
         return { code: 'INVALID_REQUEST', message: '只有已完成、已取消或已退货的订单可以归档' };
       }
@@ -136,10 +107,9 @@ async function handleRequest(db, uid, event) {
   if (event?.action === 'session') {
     const features = [
       'goods.pricing', 'goods.points', 'customers.pricing', 'customers.pricing.list', 'customers.directory.list', 'customers.points', 'pricing.roles', 'goods.detail', 'goods.searchByTitle', 'goods.searchAliases', 'goods.manage', 'goods.archive', 'goods.upload', 'orders.manage',
-      'goods.removeBatch', 'orders.fulfillment', 'orders.complete', 'orders.updateEta', 'orders.return', 'orders.returnBeforeDelivery', 'orders.returnReview', 'orders.refundOffline', 'orders.cancelReview', 'orders.removeBatch', 'categories.list', 'categories.manage',
+      'goods.removeBatch', 'orders.fulfillment', 'orders.complete', 'orders.return', 'orders.cancelReview', 'orders.removeBatch', 'categories.list', 'categories.manage',
       'categories.deleteBatch', 'stores.list', 'stores.manage', 'settings.get', 'settings.expanded', 'settings.homeDefaultTab', 'promotions.manage',
     ];
-    features.push('orders.afterSalesFilter');
     if (process.env.WHOLESALE_OFFLINE_RECEIPTS === 'true') features.push('orders.receiveOffline');
     const data = { features };
     if (event.includeOrders === true) {
@@ -173,7 +143,7 @@ async function handleRequest(db, uid, event) {
   if (['goods.remove', 'goods.restore'].includes(event?.action)) return archiveGoods(db, event);
   if (event?.action === 'goods.removeBatch') return removeGoodsBatch(db, event);
   if (event?.action === 'orders.removeBatch') return removeOrdersBatch(db, event, uid);
-  if (!['orders.list', 'orders.detail', 'orders.confirm', 'orders.remove', 'orders.restore', 'orders.receiveOffline', 'orders.refundOffline', ...fulfillmentActions].includes(event?.action)) return invalid('不支持的操作');
+  if (!['orders.list', 'orders.detail', 'orders.confirm', 'orders.remove', 'orders.restore', 'orders.receiveOffline', ...fulfillmentActions].includes(event?.action)) return invalid('不支持的操作');
 
   const { command } = db;
   const orderNo = event.orderNo ?? '';
@@ -182,7 +152,7 @@ async function handleRequest(db, uid, event) {
   if (orderNo.trim()) filter.orderNo = orderNumber(command, orderNo.trim());
   const orders = db.collection('wholesale_orders');
 
-  if (['orders.confirm', 'orders.remove', 'orders.restore', 'orders.receiveOffline', 'orders.refundOffline', ...fulfillmentActions].includes(event.action)) {
+  if (['orders.confirm', 'orders.remove', 'orders.restore', 'orders.receiveOffline', ...fulfillmentActions].includes(event.action)) {
     if (!filter.orderNo) return invalid('请输入订单号');
     return updateOrder(db, orders, filter, event, uid);
   }
@@ -206,7 +176,6 @@ async function handleRequest(db, uid, event) {
           .map((spec) => select(spec, ['specTitle', 'specValue'])),
       })),
       returnRecords: Array.isArray(row.returnRecords) ? row.returnRecords : [],
-      refundRecords: Array.isArray(row.refundRecords) ? row.refundRecords : [],
     });
   }
 
@@ -218,16 +187,11 @@ async function listOrders(db, event, filter = {}) {
   const orders = db.collection('wholesale_orders');
   const success = (data) => ({ code: 'OK', data });
   const invalid = (message) => ({ code: 'INVALID_REQUEST', message });
-  const { status, afterSales, from, until, page = 1 } = event;
+  const { status, from, until, page = 1 } = event;
   if (!Number.isSafeInteger(page) || page < 1 || page > 10000) return invalid('页码无效');
   if (status != null) {
     if (![5, 10, 40, 50, 80, 90].includes(status)) return invalid('订单状态无效');
     filter.orderStatus = command.in([status, String(status)]);
-  }
-  if (afterSales != null) {
-    if (afterSales === 'pendingReturn') filter['returnRequest.status'] = 'pending';
-    else if (afterSales === 'refundDue') filter.refundDueAmount = command.gt(0);
-    else return invalid('售后状态无效');
   }
   if (from != null || until != null) {
     if ((from != null && !Number.isSafeInteger(from)) || (until != null && !Number.isSafeInteger(until))

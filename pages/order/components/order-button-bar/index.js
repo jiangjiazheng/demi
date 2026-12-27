@@ -1,16 +1,13 @@
 import { dataSource } from '../../../../config/data-source';
 import { config } from '../../../../config/index';
 import { request } from '../../../../services/_utils/request';
-import { updateCart } from '../../../../services/cart/cart';
 import { dispatchConfirmReceived } from '../../../../services/order/applyService';
-import { getCustomerServicePhone } from '../../../../services/usercenter/customerService';
 import Toast from 'tdesign-miniprogram/toast/index';
 import Dialog from 'tdesign-miniprogram/dialog/index';
 import { OrderButtonTypes } from '../../config';
 
 const isCloud = !config.useMock && dataSource.mode === 'cloud';
-const unavailable = new Set([OrderButtonTypes.PAY, OrderButtonTypes.COMMENT]);
-const RETURN_REASON_PRESETS = ['商品破损', '发错商品/规格', '多订了/不需要', '质量问题'];
+const unavailable = new Set([OrderButtonTypes.PAY, OrderButtonTypes.APPLY_REFUND, OrderButtonTypes.COMMENT]);
 
 Component({
   options: {
@@ -83,16 +80,9 @@ Component({
       left: [],
       right: [],
     },
-    returnSheetVisible: false,
-    returnLines: [],
-    returnReason: '',
-    returnReasonPresets: RETURN_REASON_PRESETS,
-    returnSubmitting: false,
   },
 
   methods: {
-    noop() {},
-
     // 点击【订单操作】按钮，根据按钮类型分发
     onOrderBtnTap(e) {
       const { type } = e.currentTarget.dataset;
@@ -114,9 +104,6 @@ Component({
           break;
         case OrderButtonTypes.APPLY_REFUND:
           this.onApplyRefund(this.data.order);
-          break;
-        case OrderButtonTypes.CANCEL_RETURN:
-          this.onCancelReturn(this.data.order);
           break;
         case OrderButtonTypes.VIEW_REFUND:
           this.onViewRefund(this.data.order);
@@ -158,7 +145,7 @@ Component({
 
     onCancel() {
       if (!config.useMock) {
-        Dialog.confirm({ content: '取消这笔待确认的订单？', confirmBtn: '确认', cancelBtn: '取消' })
+        Dialog.confirm({ content: '取消这笔待商家确认的订单？', confirmBtn: '确认', cancelBtn: '取消' })
           .then(() => this.saveOrderAction('cancelOrder', '订单已取消'))
           .catch(() => {});
         return;
@@ -227,43 +214,9 @@ Component({
       });
     },
 
-    async onBuyAgain(order) {
-      if (!config.useMock && Array.isArray(order?.goodsList) && order.goodsList.length) {
-        if (this.orderActionPending) return;
-        this.orderActionPending = true;
-        let added = 0;
-        let failed = 0;
-        try {
-          for (const goods of order.goodsList) {
-            if (!goods?.spuId || !goods?.skuId) {
-              failed += 1;
-              continue;
-            }
-            try {
-              await updateCart('addCartItem', {
-                spuId: String(goods.spuId),
-                skuId: String(goods.skuId),
-                quantity: Math.max(1, Math.floor(Number(goods.num || goods.quantity) || 1)),
-                storeId: String(goods.storeId || order.storeId || '1'),
-                storeName: goods.storeName || order.storeName || '德米',
-              });
-              added += 1;
-            } catch {
-              failed += 1;
-            }
-          }
-          if (added > 0) {
-            wx.showToast({
-              title: failed > 0 ? `已加购 ${added} 件商品（${failed} 件失效）` : `已将 ${added} 件商品加入购物车`,
-              icon: 'none',
-            });
-            wx.switchTab({ url: '/pages/cart/index' });
-          } else {
-            wx.showToast({ title: '原订单商品暂不可加购，请重新选购', icon: 'none' });
-          }
-        } finally {
-          this.orderActionPending = false;
-        }
+    onBuyAgain(order) {
+      if (!config.useMock && order.goodsList?.[0]) {
+        wx.navigateTo({ url: `/pages/goods/details/index?spuId=${encodeURIComponent(order.goodsList[0].spuId)}&addCart=1` });
         return;
       }
       Toast({
@@ -274,45 +227,7 @@ Component({
       });
     },
 
-    onCancelReturn(order) {
-      if (config.useMock) return;
-      Dialog.confirm({ content: '确认撤销这笔退货申请？', confirmBtn: '确认撤销', cancelBtn: '再想想' })
-        .then(() => this.saveOrderAction('cancelReturnOrder', '已撤销退货申请', { requestedAt: order.returnRequestedAt }))
-        .catch(() => {});
-    },
-
     onApplyRefund(order) {
-      if (isCloud) {
-        const goodsList = Array.isArray(order?.goodsList) ? order.goodsList : [];
-        const returnLines = goodsList
-          .map((goods) => {
-            const bought = Math.max(0, Math.floor(Number(goods.num ?? goods.buyQuantity) || 0));
-            const returned = Math.max(0, Math.floor(Number(goods.returnedQuantity) || 0));
-            const maxQty = Math.max(0, bought - returned);
-            return {
-              itemId: String(goods.itemId ?? goods.id ?? goods.skuId ?? ''),
-              spuId: String(goods.spuId ?? ''),
-              skuId: String(goods.skuId ?? ''),
-              title: goods.title || goods.goodsName || goods.skuId || '商品',
-              specsText: Array.isArray(goods.specs) ? goods.specs.filter(Boolean).join(' / ') : '',
-              thumb: goods.thumb || goods.goodsPictureUrl || '',
-              maxQty,
-              quantity: 0,
-            };
-          })
-          .filter((line) => line.maxQty > 0);
-        if (!returnLines.length) {
-          wx.showToast({ title: '该订单暂无可退商品', icon: 'none' });
-          return;
-        }
-        this.setData({
-          returnSheetVisible: true,
-          returnLines,
-          returnReason: '',
-          returnSubmitting: false,
-        });
-        return;
-      }
       const goods = order.goodsList[this.properties.goodsIndex];
       const params = {
         orderNo: order.orderNo,
@@ -331,108 +246,6 @@ Component({
         .map((k) => `${k}=${params[k]}`)
         .join('&');
       wx.navigateTo({ url: `/pages/order/apply-service/index?${paramsStr}` });
-    },
-
-    onReturnSheetVisibleChange(e) {
-      if (!e.detail?.visible) {
-        this.closeReturnSheet();
-      }
-    },
-
-    closeReturnSheet() {
-      if (this.data.returnSubmitting) return;
-      this.setData({ returnSheetVisible: false });
-    },
-
-    onCopyOrderNoForReturn() {
-      const orderNo = String(this.data.order?.orderNo || '');
-      if (!orderNo) return;
-      wx.setClipboardData({
-        data: orderNo,
-        success: () => {
-          wx.showToast({ title: '已复制订单号，请发给客服', icon: 'none' });
-        },
-      });
-    },
-
-    async onCallMerchantForReturn() {
-      const orderNo = String(this.data.order?.orderNo || '');
-      if (orderNo) {
-        wx.setClipboardData({ data: orderNo, fail: () => {} });
-      }
-      try {
-        const phone = await getCustomerServicePhone();
-        if (!phone) {
-          wx.showToast({ title: '商家暂未配置联系电话，请使用在线客服', icon: 'none' });
-          return;
-        }
-        wx.makePhoneCall({ phoneNumber: String(phone), fail: () => {} });
-      } catch (error) {
-        wx.showToast({ title: error.message || '无法读取商家电话', icon: 'none' });
-      }
-    },
-
-    onReturnQtyChange(e) {
-      const { index } = e.currentTarget.dataset;
-      const value = Number(e.detail?.value);
-      const line = this.data.returnLines[index];
-      if (!line) return;
-      const next = Number.isFinite(value) ? Math.max(0, Math.min(line.maxQty, Math.floor(value))) : 0;
-      this.setData({ [`returnLines[${index}].quantity`]: next });
-    },
-
-    onFillAllReturnQty() {
-      const returnLines = this.data.returnLines.map((line) => ({ ...line, quantity: line.maxQty }));
-      this.setData({ returnLines });
-    },
-
-    onPickReturnReasonPreset(e) {
-      const reason = String(e.currentTarget.dataset.reason || '');
-      if (!reason) return;
-      this.setData({ returnReason: reason });
-    },
-
-    onReturnReasonInput(e) {
-      this.setData({ returnReason: e.detail?.value || '' });
-    },
-
-    async onSubmitReturnRequest() {
-      if (this.data.returnSubmitting) return;
-      const items = (this.data.returnLines || [])
-        .map((line) => ({
-          itemId: line.itemId,
-          skuId: line.skuId,
-          spuId: line.spuId,
-          quantity: Math.floor(Number(line.quantity) || 0),
-        }))
-        .filter((line) => line.quantity > 0);
-      if (!items.length) {
-        wx.showToast({ title: '请至少选择一件商品的退货数量', icon: 'none' });
-        return;
-      }
-      const reason = String(this.data.returnReason || '').trim();
-      if (!reason) {
-        wx.showToast({ title: '请选择或填写退货原因', icon: 'none' });
-        return;
-      }
-      if (reason.length > 200) {
-        wx.showToast({ title: '退货原因最多 200 字', icon: 'none' });
-        return;
-      }
-      this.setData({ returnSubmitting: true });
-      try {
-        await request('applyReturnOrder', {
-          orderNo: this.data.order.orderNo,
-          items,
-          reason,
-        });
-        this.setData({ returnSheetVisible: false, returnSubmitting: false });
-        wx.showToast({ title: '退货申请已提交', icon: 'success' });
-        this.triggerEvent('refresh');
-      } catch (error) {
-        this.setData({ returnSubmitting: false });
-        wx.showToast({ title: error.message || '提交退货申请失败', icon: 'none' });
-      }
     },
 
     onViewRefund() {

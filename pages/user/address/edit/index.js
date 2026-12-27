@@ -4,7 +4,7 @@ import { areaData, config } from '../../../../config/index';
 import { resolveAddress, rejectAddress } from '../../../../services/address/edit';
 
 const innerPhoneReg = '^1(?:3\\d|4[4-9]|5[0-35-9]|6[67]|7[0-8]|8\\d|9\\d)\\d{8}$';
-const innerNameReg = '^[a-zA-Z\\d\\u4e00-\\u9fa5\\s()（）\\-·./]+$';
+const innerNameReg = '^[a-zA-Z\\d\\u4e00-\\u9fa5]+$';
 const labelsOptions = [
   { id: 0, name: '家' },
   { id: 1, name: '公司' },
@@ -185,7 +185,7 @@ Page({
     if (!nameRegExp.test(name)) {
       return {
         isLegal: false,
-        tips: '收货人仅支持中文、英文、数字及常用符号',
+        tips: '收货人仅支持输入中文、英文（区分大小写）、数字',
       };
     }
     if (!phone || !phone.trim()) {

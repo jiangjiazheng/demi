@@ -44,8 +44,6 @@ Page({
     submitCouponList: [], //所有门店所选优惠券
     currentStoreId: null, //当前优惠券storeId
     userAddress: null,
-    deliveryType: 'delivery',
-    pickupContact: { name: '', phone: '' },
   },
 
   payLock: false,
@@ -122,7 +120,6 @@ Page({
       storeInfoList,
       userAddressReq,
       couponList,
-      deliveryType: this.data.deliveryType || 'delivery',
     };
     const refresh = (this.settleRefresh || 0) + 1;
     if (isCloudCheckout) {
@@ -140,22 +137,11 @@ Page({
           );
         }
         this.initData(res.data);
-        const nextQuoteStatus = this.data.quoteStatus ? 'review' : '';
         this.setData({
           loading: false,
-          quoteStatus: nextQuoteStatus,
+          quoteStatus: this.data.quoteStatus ? 'review' : '',
         }, () => {
-          if (!this.checkoutClosed && (!isCloudCheckout || this.settleRefresh === refresh)) {
-            this.settleReady = true;
-            if (isCloudCheckout && nextQuoteStatus === 'review') {
-              wx.showModal?.({
-                title: '价格已更新',
-                content: '商品单价或运费已刷新，请核对最新应付金额后重新点击「提交订单」。',
-                showCancel: false,
-                confirmText: '我知道了',
-              });
-            }
-          }
+          if (!this.checkoutClosed && (!isCloudCheckout || this.settleRefresh === refresh)) this.settleReady = true;
         });
       },
       (error) => {
@@ -172,18 +158,11 @@ Page({
     const data = this.handleResToGoodsCard(resData);
     this.userAddressReq = resData.userAddress;
 
-    const patch = {
+    this.setData({
       userAddress: resData.userAddress || null,
       userAddressReq: resData.userAddress || null,
       settleDetailData: data,
-    };
-    if (resData.userAddress && !this.data.pickupContact.name && !this.data.pickupContact.phone) {
-      patch.pickupContact = {
-        name: resData.userAddress.name || '',
-        phone: resData.userAddress.phone || resData.userAddress.phoneNumber || '',
-      };
-    }
-    this.setData(patch);
+    });
     this.isInvalidOrder(data);
   },
 
@@ -395,21 +374,9 @@ Page({
       this.handleOptionsParams({ goodsRequestList });
     }
   },
-  onDeliveryTypeChange(e) {
-    const nextType = e.currentTarget.dataset.type === 'pickup' ? 'pickup' : 'delivery';
-    if (nextType === this.data.deliveryType) return;
-    this.setData({ deliveryType: nextType }, () => {
-      this.handleOptionsParams({});
-    });
-  },
-  onPickupInput(e) {
-    const field = e.currentTarget.dataset.field;
-    if (!['name', 'phone'].includes(field)) return;
-    this.setData({ [`pickupContact.${field}`]: e.detail.value });
-  },
   // 提交订单
   submitOrder() {
-    const { settleDetailData, userAddressReq, invoiceData, storeInfoList, submitCouponList, deliveryType, pickupContact } = this.data;
+    const { settleDetailData, userAddressReq, invoiceData, storeInfoList, submitCouponList } = this.data;
     const { goodsRequestList } = this;
     if (this.checkoutClosed || this.payLock || this.submittedOrderNo) return;
     if (isCloudCheckout && !this.settleReady) {
@@ -417,19 +384,7 @@ Page({
       return;
     }
 
-    const isPickup = deliveryType === 'pickup';
-    if (isPickup) {
-      const name = String(pickupContact?.name || '').trim();
-      const phone = String(pickupContact?.phone || '').trim();
-      if (!name) {
-        wx.showToast({ title: '请填写提货人姓名', icon: 'none' });
-        return;
-      }
-      if (!/^[\d+\-\s]{6,20}$/.test(phone)) {
-        wx.showToast({ title: '请填写有效联系电话', icon: 'none' });
-        return;
-      }
-    } else if (!userAddressReq && !settleDetailData.userAddress) {
+    if (!userAddressReq && !settleDetailData.userAddress) {
       Toast({
         context: this,
         selector: '#t-toast',
@@ -461,11 +416,9 @@ Page({
       ...(isCloudOrder ? { expectedLines: this.expectedLines } : {}),
       requestId: this.orderRequestId,
       fromCart: this.fromCart,
-      deliveryType: isPickup ? 'pickup' : 'delivery',
-      ...(isPickup ? { pickupContact: { name: String(pickupContact.name).trim(), phone: String(pickupContact.phone).trim() } } : {}),
-      userAddressReq: isPickup ? null : (settleDetailData.userAddress || userAddressReq),
+      userAddressReq: settleDetailData.userAddress || userAddressReq,
       goodsRequestList: goodsRequestList,
-      userName: isPickup ? String(pickupContact.name).trim() : (settleDetailData.userAddress?.name || userAddressReq?.name),
+      userName: settleDetailData.userAddress?.name || userAddressReq?.name,
       totalAmount: settleDetailData.totalPayAmount, //取优惠后的结算金额
       invoiceRequest: null,
       storeInfoList,
@@ -481,6 +434,7 @@ Page({
         if (isCloudOrder && res.code === 'PRICE_CHANGED') {
           this.settleReady = false;
           this.setData({ quoteStatus: 'refreshing' });
+          wx.showToast({ title: '商品价格需重新确认，正在刷新', icon: 'none' });
           this.handleOptionsParams({});
           return;
         }

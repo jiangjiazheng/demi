@@ -3,47 +3,11 @@
 <wxs module="handleInvoice" src="./handleInvoice.wxs" />
 <wxs module="getNotes" src="./getNotes.wxs" />
 <view class="order-sure" wx:if="{{!loading}}">
-  <view class="delivery-switch-card">
-    <view
-      class="delivery-switch-item {{deliveryType === 'delivery' ? 'is-active' : ''}}"
-      data-type="delivery"
-      bindtap="onDeliveryTypeChange"
-    >商家配送</view>
-    <view
-      class="delivery-switch-item {{deliveryType === 'pickup' ? 'is-active' : ''}}"
-      data-type="pickup"
-      bindtap="onDeliveryTypeChange"
-    >到店自提（免运费）</view>
+  <address-card addressData="{{userAddress}}" bind:addclick="onGotoAddress" bind:addressclick="onGotoAddress" />
+  <view class="order-wrapper" wx:if="{{quoteStatus === 'review'}}" role="status">
+    结算价格已刷新，请核对各商品单价后重新提交。
   </view>
-  <address-card wx:if="{{deliveryType !== 'pickup'}}" addressData="{{userAddress}}" bind:addclick="onGotoAddress" bind:addressclick="onGotoAddress" />
-  <view wx:else class="pickup-card">
-    <view class="pickup-card__row">
-      <text class="pickup-card__label">自提地址</text>
-      <text class="pickup-card__addr">{{settleDetailData.pickupAddress || '广州市花都区雅瑶综合市场 A10栋13档'}}</text>
-    </view>
-    <view class="pickup-card__row">
-      <text class="pickup-card__label">提货人</text>
-      <input
-        class="pickup-card__input"
-        placeholder="请填写姓名"
-        value="{{pickupContact.name}}"
-        data-field="name"
-        bindinput="onPickupInput"
-      />
-    </view>
-    <view class="pickup-card__row">
-      <text class="pickup-card__label">联系电话</text>
-      <input
-        class="pickup-card__input"
-        type="number"
-        placeholder="请填写联系电话"
-        value="{{pickupContact.phone}}"
-        data-field="phone"
-        bindinput="onPickupInput"
-      />
-    </view>
-  </view>
-  <view class="order-wrapper" wx:if="{{quoteStatus === 'failed'}}" role="status">
+  <view class="order-wrapper" wx:elif="{{quoteStatus === 'failed'}}" role="status">
     结算价格加载失败，请重试获取报价。
   </view>
   <view
@@ -90,6 +54,7 @@
       <text>运费</text>
       <view class="pay-item__right font-bold">
         <block wx:if="{{settleDetailData.totalDeliveryFee && settleDetailData.totalDeliveryFee != 0}}">
+          +
           <price fill decimalSmaller price="{{settleDetailData.totalDeliveryFee}}" />
         </block>
         <text wx:elif="{{settleDetailData.deliveryFeeLabel === '超出配送范围'}}" class="primary">{{settleDetailData.deliveryFeeLabel}}</text>
@@ -99,9 +64,8 @@
         </block>
       </view>
     </view>
-    <view class="pay-item" wx:if="{{settleDetailData.deliveryFeeHint}}">
-      <text />
-      <text class="pay-item__right primary" style="font-size: 22rpx;">{{settleDetailData.deliveryFeeHint}}</text>
+    <view class="delivery-fee-hint-row" wx:if="{{settleDetailData.deliveryFeeHint}}">
+      <text class="delivery-fee-hint">{{settleDetailData.deliveryFeeHint}}</text>
     </view>
     <!-- 暂先隐藏活动优惠与优惠券
     <view class="pay-item">

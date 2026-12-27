@@ -11,13 +11,6 @@
     <view class="header">
       <view class="order-detail__header">
         <view class="title">{{_order.statusDesc}}</view>
-        <view wx:if="{{_order.returnStatusName}}" class="desc">{{_order.returnStatusName}}</view>
-        <view
-          wx:if="{{order.estimatedDeliveryTime && order.orderStatus !== 50 && order.orderStatus !== 80 && order.orderStatus !== 90}}"
-          style="margin-top: 10rpx; font-size: 26rpx; font-weight: 500; color: #FFF8E6;"
-        >
-          {{order.deliveryType === 'pickup' ? '预计可自提：' : '预计送达：'}}{{order.estimatedDeliveryTime}}
-        </view>
         <view class="desc">
           <block wx:if="{{ order.holdStatus === 1 }}">
             <block wx:if="{{ order.groupInfoVo.residueTime > 0 }}">
@@ -56,15 +49,14 @@
         <t-icon class="logistics-back" name="arrow_forward" size="36rpx" prefix="wr" />
       </view>
       <view class="border-bottom" wx:if="{{logisticsNodes[0]}}" />
-      <!-- 收货地址 / 到店自提信息 -->
+      <!-- 收货地址 -->
       <view class="order-logistics">
         <t-icon name="location" size="40rpx" class="logistics-icon" prefix="wr" />
         <view class="logistics-content">
-          <view wx:if="{{order.deliveryType === 'pickup'}}" style="font-weight: 600; color: #134E7A; margin-bottom: 6rpx;">配送方式：到店自提</view>
           <view>{{order.logisticsVO.receiverName + ' '}}{{order.logisticsVO.receiverPhone}}</view>
-          <view class="logistics-time">{{order.deliveryType === 'pickup' ? (order.pickupAddress || order.logisticsVO.receiverAddress) : _order.receiverAddress}}</view>
+          <view class="logistics-time">{{_order.receiverAddress}}</view>
         </view>
-        <view wx:if="{{addressEditable && order.deliveryType !== 'pickup'}}" class="edit-text" bindtap="onEditAddressTap"> 修改 </view>
+        <view wx:if="{{addressEditable}}" class="edit-text" bindtap="onEditAddressTap"> 修改 </view>
       </view>
     </view>
     <!-- 店铺及商品 -->
@@ -117,13 +109,14 @@
       </block>
       <view class="pay-detail">
         <view class="pay-item">
-          <text>{{order.returnedAmount > 0 ? '原商品总额' : '商品总额'}}</text>
+          <text>商品总额</text>
           <price fill decimalSmaller wr-class="pay-item__right font-bold" price="{{order.totalAmount || '0'}}" />
         </view>
         <view class="pay-item">
           <text>运费</text>
           <view class="pay-item__right font-bold">
             <block wx:if="{{order.freightFee}}">
+              +
               <price fill decimalSmaller price="{{order.freightFee}}" />
             </block>
             <block wx:else>
@@ -156,18 +149,6 @@
           <text>累计退货金额</text>
           <price fill decimalSmaller wr-class="pay-item__right font-bold" price="{{order.returnedAmount}}" />
         </view>
-        <view class="pay-item" wx:if="{{order.refundDueAmount > 0}}">
-          <text>待线下退款</text>
-          <price fill decimalSmaller wr-class="pay-item__right font-bold" price="{{order.refundDueAmount}}" />
-        </view>
-        <view class="pay-item" wx:if="{{order.refundedAmount > 0}}">
-          <text>已线下退款</text>
-          <price fill decimalSmaller wr-class="pay-item__right font-bold" price="{{order.refundedAmount}}" />
-        </view>
-        <view class="pay-item" wx:if="{{order.originalPaymentAmount != null && order.unpaidAmount > 0}}">
-          <text>待线下支付</text>
-          <price fill decimalSmaller wr-class="pay-item__right font-bold" price="{{order.unpaidAmount}}" />
-        </view>
         <view class="pay-item" wx:if="{{order.pointsGrantedAmount > 0 || order.plannedPoints > 0 || order.pointsClawedBackAmount > 0}}">
           <text>订单积分</text>
           <text class="pay-item__right font-bold">
@@ -175,13 +156,13 @@
             <block wx:else>预计 {{order.plannedPoints || 0}} 分（完成后发放）</block>
           </text>
         </view>
-        <view class="pay-item" wx:if="{{order.orderStatus != 90}}">
-          <text>{{order.originalPaymentAmount != null ? (isPaid ? '退款后实付' : '退货后应付') : (isPaid ? '实付' : '应付')}}</text>
+        <view class="pay-item">
+          <text>{{isPaid ? '实付' : '应付'}}</text>
           <price
             fill
             decimalSmaller
             wr-class="pay-item__right font-bold primary max-size"
-            price="{{(order.originalPaymentAmount == null && isPaid && order.paidAmount != null ? order.paidAmount : order.paymentAmount) || '0'}}"
+            price="{{(isPaid && order.paidAmount != null ? order.paidAmount : order.paymentAmount) || '0'}}"
           />
         </view>
       </view>
@@ -211,18 +192,6 @@
           <text class="order-no normal-color">{{invoiceType}}</text>
           <view class="pay-item__right__copy">查看</view>
         </view>
-      </view>
-      <view class="pay-item" wx:if="{{order.orderStatus != 90 && (order.returnedAmount > 0 || order.merchantPartialReturnedAt)}}">
-        <text>退货状态</text>
-        <text class="pay-item__right order-no normal-color">部分退货</text>
-      </view>
-      <view class="pay-item" wx:if="{{order.returnRequest && order.returnRequest.status === 'pending'}}">
-        <text>退货申请</text>
-        <text class="pay-item__right" style="color: #d46b08;">待商家处理：{{order.returnRequest.reason}}</text>
-      </view>
-      <view class="pay-item" wx:elif="{{order.returnRequest && order.returnRequest.status === 'rejected'}}">
-        <text>退货申请</text>
-        <text class="pay-item__right" style="color: #86909c;">已驳回：{{order.returnRequest.reviewReason || '—'}}</text>
       </view>
       <view class="pay-item">
         <text>备注</text>

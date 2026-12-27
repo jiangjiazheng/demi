@@ -90,7 +90,6 @@ Page({
       const goodsList = (order.orderItemVOs || []).map((goods, index) =>
         Object.assign({}, goods, {
           id: goods.id ?? goods.skuId,
-          itemId: String(goods.id ?? goods.skuId ?? ''),
           originalIndex: index,
           thumb: goods.goodsPictureUrl,
           title: goods.goodsName,
@@ -101,7 +100,6 @@ Page({
           specs: (goods.specifications || []).map((s) => s.specValue),
           price: goods.tagPrice ? goods.tagPrice : goods.actualPrice, // 商品销售单价, 优先取限时活动价
           num: goods.buyQuantity,
-          returnedQuantity: Number(goods.returnedQuantity) || 0,
           titlePrefixTags: goods.tagText ? [{ text: goods.tagText }] : [],
           buttons: goods.buttonVOs || [],
         }),
@@ -114,7 +112,6 @@ Page({
       const _order = {
         id: order.orderId,
         orderNo: order.orderNo,
-        returnRequestedAt: order.returnRequest?.requestedAt,
         parentOrderNo: order.parentOrderNo,
         storeId: order.storeId,
         storeName: headerStoreName,
@@ -122,7 +119,6 @@ Page({
         storeGroups,
         status: order.orderStatus,
         statusDesc: order.orderStatusName,
-        returnStatusName: order.returnStatusName,
         amount: order.paymentAmount,
         totalAmount: order.goodsAmountApp,
         logisticsNo: order.logisticsVO.logisticsNo,
@@ -141,7 +137,7 @@ Page({
           (config.useMock || dataSource.mode !== 'cloud') &&
           [OrderStatus.PENDING_PAYMENT, OrderStatus.PENDING_DELIVERY].includes(order.orderStatus) &&
           order.orderSubStatus !== -1, // 订单正在取消审核时不允许修改地址（但是返回的状态码与待发货一致）
-        isPaid: order.paymentMethod === 'offline' ? [2, 3, 4].includes(Number(order.payStatus)) : !!order.paymentVO.paySuccessTime,
+        isPaid: order.paymentMethod === 'offline' ? Number(order.payStatus) === 2 : !!order.paymentVO.paySuccessTime,
         invoiceStatus: this.datermineInvoiceStatus(order),
         invoiceDesc: order.invoiceDesc,
         showInvoice: config.useMock || dataSource.mode !== 'cloud' || order.invoiceVO?.invoiceType === 5,

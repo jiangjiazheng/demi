@@ -36,7 +36,7 @@ const stores = ref([{ id: '1', name: '德米', enabled: true }]);
 const uploading = ref(false);
 const primaryFileInput = ref(null);
 let nextSkuKey = 0;
-const newSku = () => ({ key: nextSkuKey++, name: '', amount: '', stock: '', points: '', freightUnits: '' });
+const newSku = () => ({ key: nextSkuKey++, name: '', amount: '', stock: '', points: '' });
 const draft = reactive({ title: '', storeId: '1', primaryImage: '', skus: [newSku()] });
 
 async function loadStores() {
@@ -97,11 +97,10 @@ async function onPrimaryFileChange(event) {
 function create() {
   return props.run(async () => {
     const legacy = draft.skus.length === 1 && !draft.skus[0].name.trim();
-    const skus = draft.skus.map(({ name, amount, stock, points, freightUnits }, index) => {
+    const skus = draft.skus.map(({ name, amount, stock, points }, index) => {
       const label = `第 ${index + 1} 款`;
       const stockText = stock.trim() || '1000';
       const pointsText = (points ?? '').trim() || '0';
-      const freightText = (freightUnits ?? '').trim() || '1';
       if (!legacy && !name.trim()) throw new Error(`${label}请填写规格名称`);
       const price = yuanToCents(amount);
       if (!Number.isSafeInteger(price)) throw new Error(`${label}请填写有效的售价，最多两位小数`);
@@ -111,14 +110,11 @@ function create() {
       if (!/^\d+$/.test(pointsText) || !Number.isSafeInteger(Number(pointsText)) || Number(pointsText) > 1000000) {
         throw new Error(`${label}的每件积分须为 0 至 1000000 的整数`);
       }
-      if (!/^\d+(?:\.\d{1,2})?$/.test(freightText) || Number(freightText) < 0 || Number(freightText) > 100) {
-        throw new Error(`${label}的运费折算件数须为 0 至 100 的数字（最多两位小数）`);
-      }
-      return { name: name.trim(), price, stock: Number(stockText), pointsPerUnit: Number(pointsText), freightUnits: Number(freightText) };
+      return { name: name.trim(), price, stock: Number(stockText), pointsPerUnit: Number(pointsText) };
     });
-    const [{ price, stock, pointsPerUnit, freightUnits }] = skus;
+    const [{ price, stock, pointsPerUnit }] = skus;
     const { id, spuId } = await props.call('goods.create', {
-      title: draft.title, storeId: draft.storeId || '1', primaryImage: draft.primaryImage.trim(), ...(legacy ? { price, stock, pointsPerUnit, freightUnits } : { skus }),
+      title: draft.title, storeId: draft.storeId || '1', primaryImage: draft.primaryImage.trim(), ...(legacy ? { price, stock, pointsPerUnit } : { skus }),
     });
     creating.value = false;
     Object.assign(draft, { title: '', storeId: '1', primaryImage: '', skus: [newSku()] });
@@ -287,22 +283,19 @@ if (!props.busy) {
         </el-form-item>
         <el-checkbox-group v-model="selectedSkuKeys" aria-label="选择要移除的规格">
           <el-row v-for="(sku, index) in draft.skus" :key="sku.key" :gutter="12">
-            <el-col :xs="24" :sm="draft.skus.length > 1 ? 6 : 7">
+            <el-col :xs="24" :sm="7">
               <el-form-item :label="`规格 ${index + 1} 名称`">
                 <el-input v-model="sku.name" maxlength="80" :placeholder="draft.skus.length === 1 ? '单规格可留空' : ''" />
               </el-form-item>
             </el-col>
-            <el-col :xs="6" :sm="4">
+            <el-col :xs="8" :sm="5">
               <el-form-item label="售价（元）"><el-input v-model="sku.amount" inputmode="decimal" /></el-form-item>
             </el-col>
-            <el-col :xs="6" :sm="4">
+            <el-col :xs="8" :sm="4">
               <el-form-item label="初始库存"><el-input v-model="sku.stock" inputmode="numeric" placeholder="默认 1000" /></el-form-item>
             </el-col>
-            <el-col :xs="6" :sm="3">
+            <el-col :xs="8" :sm="4">
               <el-form-item label="每件积分"><el-input v-model="sku.points" inputmode="numeric" placeholder="默认 0" /></el-form-item>
-            </el-col>
-            <el-col :xs="6" :sm="draft.skus.length > 1 ? 3 : 6">
-              <el-form-item label="运费折算(件)"><el-input v-model="sku.freightUnits" inputmode="decimal" placeholder="默认 1" /></el-form-item>
             </el-col>
             <el-col v-if="draft.skus.length > 1" :xs="24" :sm="4">
               <el-form-item label="操作">

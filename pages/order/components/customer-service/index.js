@@ -29,5 +29,10 @@ Component({
         phoneNumber,
       });
     },
+    onCallOnlineService() {
+      wx.showToast({
+        title: '你点击了在线客服',
+      });
+    },
   },
 });

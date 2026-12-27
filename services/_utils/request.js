@@ -14,8 +14,6 @@ const orderActions = new Map([
   ['dispatchCommitPay', 'create'],
   ['cancelOrder', 'cancel'],
   ['applyCancelOrder', 'applyCancel'],
-  ['applyReturnOrder', 'applyReturn'],
-  ['cancelReturnOrder', 'cancelReturn'],
   ['deleteOrder', 'hide'],
   ['changeOrderAddress', 'changeAddress'],
   ['dispatchConfirmReceived', 'confirmReceived'],

@@ -2,11 +2,7 @@ const { createHash } = require('node:crypto');
 const { readOptionalDocument, normalizeTierPricingMode, resolveSkuTierPrice, maxLines, maxSkuQuantity } = require('./pricing-rules');
 const { loadTiers } = require('./pricing');
 const { normalizePoints } = require('./points');
-const { calculateShipping, normalizeFreightUnits } = require('./shipping');
-const { estimateDrivingRoute } = require('./amap');
-const { notifyNewOrder } = require('./order-mail');
-
-const DEFAULT_PICKUP_ADDRESS = '广州市花都区雅瑶综合市场 A10栋13档';
+const { calculateShipping } = require('./shipping');
 
 const goodsCollection = 'wholesale_goods';
 const ordersCollection = 'wholesale_orders';
@@ -113,29 +109,13 @@ async function createOrder(db, openid, input) {
 
   const items = input.goodsRequestList;
   assertCheckout(Array.isArray(items) && items.length > 0 && items.length <= maxLines, '请选择要购买的商品');
-  const deliveryType = input.deliveryType === 'pickup' ? 'pickup' : 'delivery';
-  const rawAddressId = input.userAddressReq?.addressId || input.userAddressReq?.id;
-  const addressId = rawAddressId ? businessId(rawAddressId) : '';
-  let pickupContact = null;
-  if (deliveryType === 'pickup') {
-    const pName = String(input.pickupContact?.name || input.userAddressReq?.name || '').trim();
-    const pPhone = String(input.pickupContact?.phone || input.userAddressReq?.phone || '').trim();
-    if (!addressId) {
-      assertCheckout(pName.length >= 1 && pName.length <= 40, '请填写提货人姓名');
-      assertCheckout(/^[\d+\-\s]{6,20}$/.test(pPhone), '请填写有效的提货人联系电话');
-    }
-    pickupContact = { name: pName, phone: pPhone };
-  } else {
-    assertCheckout(Boolean(addressId), '请选择收货地址');
-  }
+  const addressId = businessId(input.userAddressReq?.addressId || input.userAddressReq?.id);
   const command = db.command;
   const productIds = [...new Set(items.map((item) => businessId(item?.spuId)))];
   const [addressDoc, productDocs, cartDocs] = await Promise.all([
-    addressId
-      ? lookup(db, addressesCollection,
-        command.and([{ _openid: openid }, command.or([{ _id: addressId }, { addressId: command.in(idValues(addressId)) }])]),
-        '收货地址不存在，请重新选择')
-      : Promise.resolve(null),
+    lookup(db, addressesCollection,
+      command.and([{ _openid: openid }, command.or([{ _id: addressId }, { addressId: command.in(idValues(addressId)) }])]),
+      '收货地址不存在，请重新选择'),
     Promise.all(productIds.map((id) => lookup(db, goodsCollection,
       command.or([{ _id: id }, { spuId: command.in(idValues(id)) }]), '商品不存在'))),
     input.fromCart === true ? findCartDocuments(db, openid) : [],
@@ -160,33 +140,15 @@ async function createOrder(db, openid, input) {
     }
   }
 
-  // Estimate driving route outside the DB transaction so external HTTP latency never holds transaction locks.
-  let drivingMetrics = null;
-  if (deliveryType !== 'pickup' && addressDoc) {
-    const preShippingDoc = await readOptionalDocument(db.collection(settingsCollection).doc('shipping'));
-    const preShippingCfg = preShippingDoc?.value ?? preShippingDoc;
-    if (preShippingCfg?.distanceEnabled === true) {
-      const preAddress = await readOptionalDocument(db.collection(addressesCollection).doc(addressDoc));
-      if (preAddress) {
-        drivingMetrics = await estimateDrivingRoute(preShippingCfg, preAddress);
-      }
-    }
-  }
-
-  const createdOrder = await db.runTransaction(async (transaction) => {
+  return db.runTransaction(async (transaction) => {
     const orderDoc = transaction.collection(ordersCollection).doc(orderKey);
     const previous = await readOptionalDocument(orderDoc);
     if (previous) {
       assertCheckout(previous._openid === openid && typeof previous.orderNo === 'string' && previous.orderNo, '订单编号冲突');
-      return { existed: true, result: orderResult(previous) };
+      return orderResult(previous);
     }
-    let address = null;
-    if (addressDoc) {
-      address = await readOptionalDocument(transaction.collection(addressesCollection).doc(addressDoc));
-      assertCheckout(address?._openid === openid, '收货地址不存在，请重新选择');
-    } else {
-      assertCheckout(deliveryType === 'pickup', '收货地址不存在，请重新选择');
-    }
+    const address = await readOptionalDocument(transaction.collection(addressesCollection).doc(addressDoc));
+    assertCheckout(address?._openid === openid, '收货地址不存在，请重新选择');
     const products = new Map();
     for (const id of [...new Set(productDocs)].sort()) {
       const ref = transaction.collection(goodsCollection).doc(id);
@@ -249,21 +211,8 @@ async function createOrder(db, openid, input) {
         goodsName: product.title || '', goodsPictureUrl: sku.skuImage || sku.image || product.primaryImage || '',
         actualPrice: price, buyQuantity: quantity, specifications, goodsDocumentId: docId,
         unitPoints, earnedPoints, returnedQuantity: 0,
-        freightUnits: normalizeFreightUnits(sku.freightUnits),
       });
     }
-    const shippingDoc = await readOptionalDocument(transaction.collection(settingsCollection).doc('shipping'));
-    const shippingCfg = shippingDoc?.value ?? shippingDoc;
-    const pickupAddress = typeof shippingCfg?.pickupAddress === 'string' && shippingCfg.pickupAddress.trim()
-      ? shippingCfg.pickupAddress.trim() : DEFAULT_PICKUP_ADDRESS;
-    const shipping = deliveryType === 'pickup'
-      ? { freightFee: 0, label: '到店自提免运费', blocked: false, blockMessage: '' }
-      : calculateShipping(shippingCfg, orderItemVOs, totalAmount, address, drivingMetrics);
-    assertCheckout(!shipping.blocked, shipping.blockMessage);
-    const freightFee = shipping.freightFee;
-    const paymentAmount = totalAmount + freightFee;
-    assertCheckout(Number.isSafeInteger(paymentAmount), '订单金额超出范围');
-
     const storeId = stores.size === 1 ? [...stores.keys()][0] : 'multi';
     const storeName = [...stores.values()].join(' / ');
     const hasExpectations = Object.prototype.hasOwnProperty.call(input, 'expectedLines');
@@ -272,8 +221,8 @@ async function createOrder(db, openid, input) {
     const matchesQuote = hasExpectations
       ? matchesExpectedLines(input.expectedLines, orderItemVOs, products)
       : !needsUpdatedClient;
-    if (!matchesQuote || paymentAmount !== input.totalAmount) {
-      return { existed: true, result: priceChanged(needsUpdatedClient) };
+    if (!matchesQuote || totalAmount !== input.totalAmount) {
+      return priceChanged(needsUpdatedClient);
     }
     assertCheckout(!input.invoiceRequest && !(input.couponList?.length), '线下订单暂不支持提交发票或核销优惠券');
 
@@ -300,36 +249,28 @@ async function createOrder(db, openid, input) {
       }
     }
 
+    const shippingDoc = await readOptionalDocument(transaction.collection(settingsCollection).doc('shipping'));
+    const shipping = calculateShipping(shippingDoc?.value ?? shippingDoc, orderItemVOs, totalAmount, address);
+    assertCheckout(!shipping.blocked, shipping.blockMessage);
+    const freightFee = shipping.freightFee;
+    const paymentAmount = totalAmount + freightFee;
+    assertCheckout(Number.isSafeInteger(paymentAmount), '订单金额超出范围');
+
     const now = Date.now();
     const orderNo = publicOrderNumber(orderKey);
-    const receiverName = deliveryType === 'pickup'
-      ? (pickupContact?.name || address?.name || '')
-      : (address?.name || '');
-    const receiverPhone = deliveryType === 'pickup'
-      ? (pickupContact?.phone || address?.phone || '')
-      : (address?.phone || '');
     const order = {
       _openid: openid, orderNo, storeId, storeName, orderItemVOs, totalAmount,
-      deliveryType,
-      ...(deliveryType === 'pickup' ? { pickupAddress } : {}),
       paymentMethod: 'offline', payType: 1, payStatus: 0, paidAmount: 0, unpaidAmount: paymentAmount,
       paymentAmount, goodsAmountApp: totalAmount, freightFee, freightLabel: shipping.label || '', paymentVO: {},
       returnedAmount: 0, returnRecords: [],
       plannedPoints, pointsGrantedAmount: 0, pointsClawedBackAmount: 0,
-      orderStatus: 10, orderStatusName: '待确认', createTime: now, hiddenByUser: false,
-      logisticsVO: deliveryType === 'pickup'
-        ? {
-          logisticsType: 2, logisticsNo: '', receiverAddressId: addressId || '',
-          receiverName, receiverPhone,
-          receiverProvince: '', receiverCity: '', receiverCountry: '',
-          receiverAddress: pickupAddress,
-        }
-        : {
-          logisticsType: 1, logisticsNo: '', receiverAddressId: addressId,
-          receiverName, receiverPhone,
-          receiverProvince: address.provinceName || '', receiverCity: address.cityName || '',
-          receiverCountry: address.districtName || '', receiverAddress: address.detailAddress || '',
-        },
+      orderStatus: 10, orderStatusName: '待商家确认', createTime: now, hiddenByUser: false,
+      logisticsVO: {
+        logisticsType: 1, logisticsNo: '', receiverAddressId: addressId,
+        receiverName: address.name || '', receiverPhone: address.phone || '',
+        receiverProvince: address.provinceName || '', receiverCity: address.cityName || '',
+        receiverCountry: address.districtName || '', receiverAddress: address.detailAddress || '',
+      },
       remark: (Array.isArray(input.storeInfoList) ? input.storeInfoList : [])
         .filter((entry) => {
           const rawId = String(entry?.storeId || '');
@@ -347,12 +288,8 @@ async function createOrder(db, openid, input) {
       await ref.update({ items: command.set(items), updatedAt: db.serverDate() });
     }
     await orderDoc.set(order);
-    return { existed: false, order, result: orderResult(order) };
+    return orderResult(order);
   });
-  if (!createdOrder.existed && createdOrder.order) {
-    await notifyNewOrder(createdOrder.order).catch(() => {});
-  }
-  return createdOrder.result;
 }
 
 module.exports = { CheckoutError, createOrder };

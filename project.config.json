@@ -13,14 +13,6 @@
       {
         "type": "folder",
         "value": "specs"
-      },
-      {
-        "type": "folder",
-        "value": "docs"
-      },
-      {
-        "type": "folder",
-        "value": "scripts"
       }
     ],
     "include": [

@@ -15,7 +15,6 @@ import SettingsPanel from './SettingsPanel.vue';
 import AdminSidebar from './AdminSidebar.vue';
 import { loadNavigation } from './navigation';
 import { showError, showSuccess } from './toast';
-import { centsToYuan, yuanToCents } from './money.mjs';
 
 const accessKey = import.meta.env.VITE_PUBLISHABLE_KEY;
 const app = accessKey ? cloudbase.init({
@@ -24,23 +23,18 @@ const app = accessKey ? cloudbase.init({
 }) : null;
 const statusOptions = [
   { value: 5, label: '待付款', type: 'warning' },
-  { value: 10, label: '待确认', type: 'primary' },
-  { value: 40, label: '送货中', type: 'primary' },
-  { value: 50, label: '订单完成', type: 'success' },
+  { value: 10, label: '待确认／待发货', type: 'primary' },
+  { value: 40, label: '送货中／待结算', type: 'primary' },
+  { value: 50, label: '已完成', type: 'success' },
   { value: 80, label: '已取消', type: 'info' },
   { value: 90, label: '已退货', type: 'danger' },
 ];
 const currency = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' });
 const dates = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'medium', timeStyle: 'short' });
 const paymentStatuses = ['未付款', '部分付款', '已付清', '部分退款', '全额退款'];
-const paymentStatusColors = ['#db2777', '#2563eb', '#16a34a', '#d97706', '#7c3aed'];
 
 function paymentStatus(order) {
   return order.payStatus == null ? '—' : paymentStatuses[order.payStatus] ?? '—';
-}
-
-function paymentStatusColor(order) {
-  return order.payStatus == null ? '#909399' : (paymentStatusColors[order.payStatus] ?? '#606266');
 }
 
 function paymentMethod(order) {
@@ -83,14 +77,13 @@ function filtersFrom(values) {
   return {
     orderNo: values.orderNo?.trim(),
     status: values.status ?? undefined,
-    afterSales: values.afterSales || undefined,
     from: values.from ? midnight(values.from) : undefined,
     until: values.until ? midnight(values.until) + 86400000 : undefined,
   };
 }
 
 const credentials = reactive({ username: '', password: '' });
-const filters = reactive({ orderNo: '', status: undefined, afterSales: '', from: '', until: '' });
+const filters = reactive({ orderNo: '', status: undefined, from: '', until: '' });
 const authorized = ref(false);
 const features = ref([]);
 const restoring = ref(Boolean(app));
@@ -102,116 +95,18 @@ const batchOrderRemovalAvailable = computed(() => orderManagementAvailable.value
 const selectedOrders = ref([]);
 const ordersTable = ref(null);
 const detail = ref(null);
-const confirmDialog = reactive({
-  open: false,
-  order: null,
-  eta: '',
-});
-const etaPresets = ['今天下午', '今天晚上', '明天上午', '明天下午'];
-function openConfirmDialog(order) {
-  if (!orderManagementAvailable.value || !canConfirm(order)) return;
-  confirmDialog.order = order;
-  confirmDialog.eta = order.estimatedDeliveryTime || '';
-  confirmDialog.open = true;
-}
-async function submitConfirmOrder() {
-  const order = confirmDialog.order;
-  if (!order) return;
-  const eta = String(confirmDialog.eta || '').trim();
-  if (eta.length > 60) {
-    showError('预计送达时间最多 60 字');
-    return;
-  }
-  return run(async () => {
-    const result = await call('orders.confirm', {
-      orderNo: String(order.orderNo),
-      estimatedDeliveryTime: eta,
-    });
-    confirmDialog.open = false;
-    detailOpen.value = false;
-    showSuccess('已确认接单，订单进入「送货中」');
-    if (!applyOrderUpdate(result)) await loadPage(pageData.value.page, pageData.value.query);
-  });
-}
-
-const completeDialog = reactive({
-  open: false,
-  order: null,
-  amount: '',
-});
-function openCompleteDialog(order) {
-  if (!order || order.paymentMethod !== 'offline') return;
-  const due = Number(order.paymentAmount ?? order.totalAmount ?? 0);
-  completeDialog.order = order;
-  completeDialog.amount = (due / 100).toFixed(2);
-  completeDialog.open = true;
-}
-async function submitCompleteOrder() {
-  const order = completeDialog.order;
-  if (!order) return;
-  const input = String(completeDialog.amount ?? '').trim();
-  if (!/^\d+(\.\d{1,2})?$/.test(input)) {
-    showError('请输入有效的实收金额（元，最多两位小数）');
-    return;
-  }
-  const [whole, fraction = ''] = input.split('.');
-  const paidAmount = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
-  if (!Number.isSafeInteger(paidAmount) || paidAmount < 0) {
-    showError('请输入有效的实收金额');
-    return;
-  }
-  return run(async () => {
-    await call('orders.complete', {
-      orderNo: String(order.orderNo),
-      paidAmount,
-      expectedPaymentAmount: Number(order.paymentAmount ?? order.totalAmount ?? 0),
-    });
-    completeDialog.open = false;
-    detailOpen.value = false;
-    showSuccess('已确认收款交货，订单完成');
-    await loadPage(pageData.value.page, pageData.value.query);
-  });
-}
-
-async function promptUpdateEta() {
-  const order = detail.value;
-  if (!order) return;
-  const res = await ElMessageBox.prompt('填写新的预计送达时间（自提单为预计可自提时间，留空可清除）', '修改送达时间', {
-    inputValue: order.estimatedDeliveryTime || '',
-    inputPlaceholder: '如：今天下午 16:00 前',
-    inputValidator: (v) => !v || v.trim().length <= 60 || '最多 60 字',
-    confirmButtonText: '保存',
-    cancelButtonText: '取消',
-  }).catch(() => null);
-  if (!res) return;
-  return run(async () => {
-    const eta = String(res.value || '').trim();
-    const result = await call('orders.updateEta', { orderNo: String(order.orderNo), estimatedDeliveryTime: eta });
-    detail.value.estimatedDeliveryTime = eta;
-    applyOrderUpdate(result);
-    showSuccess('预计送达时间已更新');
-  });
-}
-
 const returnDialog = reactive({
   open: false,
   reason: '',
   restock: false,
-  refundFreight: false,
   requestId: '',
-  requestedAt: undefined,
   lines: [],
 });
-const returnBeforeDelivery = computed(() =>
-  [10, 40].includes(Number(detail.value?.orderStatus)) && !detail.value?.merchantDeliveredAt);
 const canReturnOrder = computed(() => {
   const order = detail.value;
   if (!order || !features.value.includes('orders.return') || order.archivedByMerchant || order.paymentMethod !== 'offline') return false;
   const status = Number(order.orderStatus);
-  if (returnBeforeDelivery.value) {
-    if (!features.value.includes('orders.returnBeforeDelivery') || Number(order.payStatus) !== 0 ||
-        Number(order.paidAmount) !== 0 || order.cancelRequest?.status === 'pending') return false;
-  } else if (status !== 50 && !(status === 40 && order.merchantDeliveredAt)) return false;
+  if (!(status === 50 || (status === 40 && order.merchantDeliveredAt))) return false;
   return (order.items || []).some((item) => (Number(item.buyQuantity) || 0) > (Number(item.returnedQuantity) || 0));
 });
 const returnPreview = computed(() => {
@@ -228,76 +123,21 @@ const returnPreview = computed(() => {
   }
   return { count, amount, points: detail.value?.pointsGrantedAt ? points : 0 };
 });
-const willReturnAll = computed(() => {
-  const order = detail.value;
-  if (!order || !Array.isArray(order.items) || !order.items.length) return false;
-  const totalRemaining = order.items.reduce((sum, item) => {
-    const bought = Math.max(0, Math.floor(Number(item.buyQuantity) || 0));
-    const returned = Math.max(0, Math.floor(Number(item.returnedQuantity) || 0));
-    return sum + Math.max(0, bought - returned);
-  }, 0);
-  return totalRemaining > 0 && returnPreview.value.count === totalRemaining;
-});
-const canRefundFreight = computed(() =>
-  !returnBeforeDelivery.value && willReturnAll.value && Number(detail.value?.freightFee) > 0);
-function formatReturnRequestItems(req) {
-  const items = Array.isArray(req?.items) ? req.items : [];
-  if (!items.length) return '';
-  return items
-    .map((item) => {
-      const name = item.goodsName || item.skuId || '商品';
-      const spec = item.specs ? `（${item.specs}）` : '';
-      return `${name}${spec} × ${item.quantity}`;
-    })
-    .join('、');
-}
-const returnRequestAmounts = computed(() => {
-  const order = detail.value;
-  const requested = order?.returnRequest?.items;
-  if (!Array.isArray(requested) || !requested.length || !Array.isArray(order.items)) return null;
-  let amount = 0;
-  for (const line of requested) {
-    const matches = order.items.filter((item) => line.itemId != null
-      ? String(item.id ?? item.skuId) === String(line.itemId)
-      : String(item.skuId) === String(line.skuId) && String(item.spuId ?? '') === String(line.spuId ?? ''));
-    const price = matches[0]?.actualPrice;
-    if (matches.length !== 1 || !Number.isSafeInteger(price) || price < 0 ||
-        !Number.isSafeInteger(line.quantity) || line.quantity <= 0) return null;
-    amount += price * line.quantity;
-    if (!Number.isSafeInteger(amount)) return null;
-  }
-  const { paymentAmount, paidAmount, refundedAmount = 0 } = order;
-  if (![paymentAmount, paidAmount, refundedAmount].every(Number.isSafeInteger)) return { amount, refund: null };
-  const settledAmount = Number(order.orderStatus) === 50 && order.refundDueAmount == null
-    ? Math.min(paymentAmount, paidAmount) : paymentAmount;
-  const refund = Math.max(0, paidAmount - refundedAmount - Math.max(0, settledAmount - amount));
-  return { amount, refund };
-});
-function openReturnDialog(prefillRequest = null) {
+function openReturnDialog() {
   const order = detail.value;
   if (!order) return;
-  const req = prefillRequest && Array.isArray(prefillRequest.items) ? prefillRequest : null;
-  const reqItems = req ? req.items : [];
-  returnDialog.reason = req?.reason ? String(req.reason).trim() : '';
-  returnDialog.requestedAt = req?.requestedAt;
+  returnDialog.reason = '';
   returnDialog.restock = false;
-  returnDialog.refundFreight = false;
   returnDialog.requestId = globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `ret-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   returnDialog.lines = (order.items || [])
     .map((item) => {
       const bought = Number(item.buyQuantity) || 0;
       const returned = Number(item.returnedQuantity) || 0;
-      const available = Math.max(0, bought - returned);
-      const itemId = String(item.id ?? item.skuId);
-      const skuId = String(item.skuId ?? '');
-      const matched = reqItems.find((reqItem) => reqItem.itemId != null
-        ? String(reqItem.itemId) === itemId
-        : String(reqItem.skuId) === skuId && String(reqItem.spuId ?? '') === String(item.spuId ?? ''));
-      const maxQty = req ? Math.max(0, Math.min(available, Math.floor(Number(matched?.quantity) || 0))) : available;
+      const maxQty = Math.max(0, bought - returned);
       return {
-        itemId,
+        itemId: String(item.id ?? item.skuId),
         spuId: String(item.spuId ?? ''),
-        skuId,
+        skuId: String(item.skuId ?? ''),
         goodsName: item.goodsName || item.skuId || '—',
         specs: specifications(item),
         actualPrice: Number(item.actualPrice) || 0,
@@ -305,33 +145,11 @@ function openReturnDialog(prefillRequest = null) {
         bought,
         returned,
         maxQty,
-        quantity: req ? maxQty : 0,
+        quantity: 0,
       };
     })
     .filter((line) => line.maxQty > 0);
   returnDialog.open = true;
-}
-async function rejectReturnRequest() {
-  const order = detail.value;
-  const req = order?.returnRequest;
-  if (!order || req?.status !== 'pending') return;
-  const answer = await ElMessageBox.prompt('请输入驳回退货申请的原因（客户可见）', '驳回退货申请', {
-    confirmButtonText: '确认驳回',
-    cancelButtonText: '取消',
-    inputPlaceholder: '如：商品已开封影响二次销售',
-    inputValidator: (v) => (typeof v === 'string' && v.trim() && v.trim().length <= 200) || '请输入 1 至 200 字的原因',
-  }).catch(() => null);
-  if (!answer) return;
-  return run(async () => {
-    await call('orders.rejectReturn', {
-      orderNo: String(order.orderNo),
-      requestedAt: req.requestedAt,
-      reason: answer.value.trim(),
-    });
-    detailOpen.value = false;
-    showSuccess('已驳回退货申请');
-    await loadPage(pageData.value.page, pageData.value.query);
-  });
 }
 function fillAllReturnQty() {
   returnDialog.lines.forEach((line) => { line.quantity = line.maxQty; });
@@ -350,16 +168,9 @@ async function submitPartialReturn() {
     return;
   }
   const preview = returnPreview.value;
-  const effect = returnBeforeDelivery.value
-    ? '系统会减少待收金额，并释放这些商品锁定的库存。'
-    : (preview.points > 0 ? `将从客户账户扣回 ${preview.points} 积分（不足时按负数计）。` : '本次不会扣回积分。');
-  const reviewing = returnDialog.requestedAt !== undefined;
-  const partialApproval = reviewing && returnDialog.lines.some((line) => line.quantity < line.maxQty);
-  const remainder = partialApproval ? '本次申请将结案，其余数量可由客户重新申请。' : '';
-  const includeFreight = canRefundFreight.value && returnDialog.refundFreight;
-  const freightNote = includeFreight ? `（含退运费 ${money(detail.value.freightFee)}）` : '';
-  const msg = `确认退货 ${preview.count} 件（商品金额 ${money(preview.amount)}${freightNote}）？${effect}${remainder}`;
-  const accepted = await ElMessageBox.confirm(msg, reviewing ? '同意并办理退货' : '确认直接退货', {
+  const msg = `确认退货 ${preview.count} 件（退货金额 ${money(preview.amount)}）？` +
+    (preview.points > 0 ? `将从客户账户扣回 ${preview.points} 积分（不足时按负数计）。` : '本单尚未发放积分，本次扣回 0 积分。');
+  const accepted = await ElMessageBox.confirm(msg, '确认直接退货', {
     type: 'warning', confirmButtonText: '确认退货', cancelButtonText: '取消',
   }).then(() => true, () => false);
   if (!accepted) return;
@@ -370,27 +181,19 @@ async function submitPartialReturn() {
       items,
       reason: returnDialog.reason.trim(),
       restock: returnDialog.restock,
-      ...(includeFreight ? { refundFreight: true } : {}),
-      ...(returnDialog.requestedAt !== undefined ? { requestedAt: returnDialog.requestedAt } : {}),
     });
     returnDialog.open = false;
     detailOpen.value = false;
-    const result = res?.allReturned ? '订单已全部退货' : '退货处理已提交';
-    showSuccess(res?.refundDueAmount > 0 ? `${result}，待线下退款 ${money(res.refundDueAmount)}` : result);
+    showSuccess(res?.allReturned ? '订单已全部退货' : '部分退货已生效');
     await loadPage(pageData.value.page, pageData.value.query);
   });
 }
 const detailOpen = ref(false);
 const archivedOrders = ref(false);
 const receipt = reactive({ amount: '', method: 'transfer', note: '', requestId: '' });
-const refund = reactive({ amount: '', method: 'transfer', note: '', requestId: '' });
-const refundMethods = { transfer: '转账', cash: '现金', other: '其他' };
-const canRefundOffline = computed(() => features.value.includes('orders.refundOffline') &&
-  detail.value?.paymentMethod === 'offline' && !detail.value.archivedByMerchant && detail.value.refundDueAmount > 0);
 const canReceiveOffline = computed(() => features.value.includes('orders.receiveOffline') &&
   detail.value?.paymentMethod === 'offline' && detail.value.merchantDeliveredAt &&
-  !detail.value.archivedByMerchant && detail.value.returnRequest?.status !== 'pending' &&
-  Number(detail.value.orderStatus) === 40 && detail.value.unpaidAmount > 0);
+  !detail.value.archivedByMerchant && Number(detail.value.orderStatus) === 40 && detail.value.unpaidAmount > 0);
 const canFulfill = computed(() => features.value.includes('orders.fulfillment') &&
   detail.value?.fulfillmentEligible && !detail.value.archivedByMerchant);
 const navigation = ref(loadNavigation());
@@ -426,38 +229,18 @@ const detailFields = computed(() => {
     ? `已发放 ${order.pointsGrantedAmount || 0} 分` + (order.pointsClawedBackAmount ? `（退货已扣回 ${order.pointsClawedBackAmount} 分）` : '')
     : (order.plannedPoints ? `预计发放 ${order.plannedPoints} 分（完成后发放）` : '0 分');
   return [
-    ['订单号', order.orderNo], ['订单状态', fulfillmentStatusName(order)],
-    ...(isPartiallyReturned(order) ? [['退货状态', '部分退货']] : []),
+    ['订单号', order.orderNo], ['订单状态', order.orderStatusName || statusFor(order)?.label || order.orderStatus],
     ['付款方式', paymentMethod(order)], ['付款状态', paymentStatus(order)],
-    ...(order.originalPaymentAmount != null ? [['原应付', money(order.originalPaymentAmount)]] : []),
-    [([2, 3, 4].includes(Number(order.payStatus)) ? '订单实收款' : '应付'), money(order.paymentAmount ?? order.totalAmount)], ['已付', money(order.paidAmount)],
+    ['应付', money(order.paymentAmount ?? order.totalAmount)], ['已付', money(order.paidAmount)],
     ['待付', money(order.unpaidAmount)],
-    ...(order.refundDueAmount != null ? [
-      ['待退款', money(order.refundDueAmount)], ['已退款', money(order.refundedAmount ?? 0)],
-    ] : []),
     ...(order.returnedAmount ? [['累计退货金额', money(order.returnedAmount)]] : []),
     ['订单积分', pointsSummary],
-    ['配送方式', order.deliveryType === 'pickup' ? '到店自提（免运费）' : '商家配送'],
-    ['预计送达时间', order.estimatedDeliveryTime || '—'],
-    ['收货信息', contact], ['物流单号', address.logisticsNo], ['备注', order.remark],
+    ['收货信息', contact], ['配送方式／物流公司', address.logisticsCompanyName || address.logisticsCompany], ['物流单号', address.logisticsNo], ['备注', order.remark],
   ];
 });
 
 function statusFor(order) {
   return statusOptions.find(({ value }) => value === Number(order.orderStatus));
-}
-
-function fulfillmentStatusName(order) {
-  if (Number(order.orderStatus) === 50) return '订单完成';
-  if (Number(order.orderStatus) === 40 && order.orderStatusName === '部分退货') {
-    return order.merchantDeliveredAt ? '已交货·待结算' : '送货中';
-  }
-  return order.orderStatusName || statusFor(order)?.label || order.orderStatus || '—';
-}
-
-function isPartiallyReturned(order) {
-  return [10, 40, 50].includes(Number(order.orderStatus)) &&
-    Boolean(order.merchantPartialReturnedAt || order.returnedAmount > 0 || order.orderStatusName === '部分退货');
 }
 
 function specifications(item) {
@@ -483,7 +266,7 @@ function clearOrders() {
 }
 
 function resetFilters() {
-  Object.assign(filters, { orderNo: '', status: undefined, afterSales: '', from: '', until: '' });
+  Object.assign(filters, { orderNo: '', status: undefined, from: '', until: '' });
 }
 
 async function run(task) {
@@ -556,28 +339,17 @@ function showDetail(order) {
   return run(async () => {
     detail.value = await call('orders.detail', { orderNo: String(order.orderNo) });
     Object.assign(receipt, { amount: '', method: 'transfer', note: '', requestId: '' });
-    Object.assign(refund, { amount: centsToYuan(detail.value.refundDueAmount), method: 'transfer', note: '', requestId: '' });
     detailOpen.value = true;
   });
 }
 
 function canConfirm(order) {
   return order?.orderNo != null && !order.archivedByMerchant && Number(order.orderStatus) === 10 &&
-    ['待确认', '待商家确认'].includes(order.orderStatusName) && !order.merchantConfirmedAt;
+    order.orderStatusName === '待商家确认' && !order.merchantConfirmedAt;
 }
 
 function canArchive(order) {
-  return order?.orderNo != null && !order.archivedByMerchant && [50, 80, 90].includes(Number(order.orderStatus)) &&
-    order.returnRequest?.status !== 'pending' &&
-    !(order.refundDueAmount > 0 || (order.refundDueAmount != null && order.unpaidAmount > 0));
-}
-
-function canCompleteOffline(order) {
-  const status = Number(order?.orderStatus);
-  return features.value.includes('orders.complete') && order?.paymentMethod === 'offline' &&
-    !order.archivedByMerchant && !(order.refundDueAmount > 0) && order.returnRequest?.status !== 'pending' &&
-    (status === 40 || (status === 10 && order.merchantConfirmedAt) ||
-      (status === 90 && order.merchantDeliveredAt && order.unpaidAmount > 0));
+  return order?.orderNo != null && !order.archivedByMerchant && [50, 80, 90].includes(Number(order.orderStatus));
 }
 
 function clearOrderSelection() {
@@ -635,29 +407,6 @@ async function changeOrder(action, order) {
     detailOpen.value = false;
     showSuccess(confirming ? '已确认接单，订单待发货' : '订单已归档');
     if (!applyOrderUpdate(result)) await loadPage(confirming ? pageData.value.page : 1, pageData.value.query);
-  });
-}
-
-async function recordOfflineRefund() {
-  if (busy.value || !canRefundOffline.value) return;
-  const orderNo = String(detail.value.orderNo);
-  const amount = yuanToCents(refund.amount);
-  if (!Number.isSafeInteger(amount) || amount <= 0 || amount > detail.value.refundDueAmount) {
-    showError('请输入有效退款金额，且不能超过待退款金额');
-    return;
-  }
-  const { method, note } = refund;
-  const accepted = await ElMessageBox.confirm(`确认已在线下退给客户 ${money(amount)}？`, '登记线下退款', {
-    type: 'warning', confirmButtonText: '确认登记', cancelButtonText: '返回',
-  }).then(() => true, () => false);
-  if (!accepted || busy.value || String(detail.value?.orderNo) !== orderNo) return;
-  return run(async () => {
-    refund.requestId ||= globalThis.crypto?.randomUUID?.() || `refund-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    await call('orders.refundOffline', { orderNo, requestId: refund.requestId, amount, method, note });
-    detail.value = await call('orders.detail', { orderNo });
-    Object.assign(refund, { amount: centsToYuan(detail.value.refundDueAmount), method, note: '', requestId: '' });
-    showSuccess('线下退款已登记');
-    await loadPage(pageData.value.page, pageData.value.query);
   });
 }
 
@@ -791,12 +540,6 @@ function changePage(offset) {
                   <el-option v-for="option in statusOptions" :key="option.value" :value="option.value" :label="option.label" />
                 </el-select>
               </el-form-item>
-              <el-form-item v-if="features.includes('orders.afterSalesFilter')" label="售后状态">
-                <el-select v-model="filters.afterSales" clearable placeholder="全部">
-                  <el-option value="pendingReturn" label="退货待审核" />
-                  <el-option value="refundDue" label="待线下退款" />
-                </el-select>
-              </el-form-item>
               <el-form-item label="起始日期">
                 <el-date-picker v-model="filters.from" type="date" value-format="YYYY-MM-DD" />
               </el-form-item>
@@ -814,48 +557,21 @@ function changePage(offset) {
             <el-table-column label="下单时间（北京时间）" min-width="178">
               <template #default="{ row }">{{ displayDate(row.createTime) }}</template>
             </el-table-column>
-            <el-table-column label="订单状态" min-width="105">
+            <el-table-column label="订单状态" min-width="110">
               <template #default="{ row }">
                 <el-tag :type="statusFor(row)?.type || 'info'">
-                  {{ fulfillmentStatusName(row) }}
+                  {{ row.orderStatusName || statusFor(row)?.label || row.orderStatus || '—' }}
                 </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="售后状态" min-width="135">
-              <template #default="{ row }">
-                <div style="display: flex; flex-wrap: wrap; gap: 4px; align-items: center;">
-                  <el-tag v-if="isPartiallyReturned(row)" type="warning" size="small">部分退货</el-tag>
-                  <el-tag v-else-if="Number(row.orderStatus) === 90" type="danger" size="small">已退货</el-tag>
-                  <el-tag v-if="row.returnRequest?.status === 'pending'" type="warning" size="small">
-                    退货申请待处理
-                  </el-tag>
-                  <el-tag v-if="row.refundDueAmount > 0" type="danger" size="small">
-                    待线下退款 {{ money(row.refundDueAmount) }}
-                  </el-tag>
-                  <span
-                    v-if="!isPartiallyReturned(row) && Number(row.orderStatus) !== 90 && row.returnRequest?.status !== 'pending' && !(row.refundDueAmount > 0)"
-                    style="color: #909399;"
-                  >—</span>
-                </div>
               </template>
             </el-table-column>
             <el-table-column label="应付" min-width="90" align="right">
               <template #default="{ row }">{{ money(row.paymentAmount ?? row.totalAmount) }}</template>
             </el-table-column>
             <el-table-column label="付款状态" min-width="94">
-              <template #default="{ row }">
-                <span :style="{ color: paymentStatusColor(row), fontWeight: 500 }">
-                  {{ paymentStatus(row) }}
-                </span>
-              </template>
+              <template #default="{ row }">{{ paymentStatus(row) }}</template>
             </el-table-column>
-            <el-table-column label="已付" min-width="96" align="right">
-              <template #default="{ row }">
-                <div>{{ money(row.paidAmount) }}</div>
-                <div v-if="Number(row.refundedAmount) > 0" style="font-size: 12px; color: #909399; line-height: 1.3;">
-                  已退 {{ money(row.refundedAmount) }}
-                </div>
-              </template>
+            <el-table-column label="已付" min-width="90" align="right">
+              <template #default="{ row }">{{ money(row.paidAmount) }}</template>
             </el-table-column>
             <el-table-column label="待付" min-width="90" align="right">
               <template #default="{ row }">{{ money(row.unpaidAmount) }}</template>
@@ -865,12 +581,12 @@ function changePage(offset) {
                 <el-button link type="primary" :disabled="busy || row.orderNo == null" @click="showDetail(row)">查看</el-button>
                 <el-button v-if="features.includes('orders.cancelReview') && row.cancelRequest?.status === 'pending'"
                   link type="warning" :disabled="busy" @click="showDetail(row)">处理取消申请</el-button>
-                <el-button v-else-if="features.includes('orders.returnReview') && row.returnRequest?.status === 'pending'"
-                  link type="warning" :disabled="busy" @click="showDetail(row)">审核退货</el-button>
-                <el-button v-else-if="canCompleteOffline(row)"
-                  link type="success" :disabled="busy" @click="openCompleteDialog(row)">确认收款交货</el-button>
+                <el-button v-else-if="features.includes('orders.cancelReview') && Number(row.orderStatus) === 10 && row.merchantConfirmedAt"
+                  link type="primary" :disabled="busy" @click="showDetail(row)">{{ row.merchantPreparedAt ? '开始送货' : '完成配货' }}</el-button>
+                <el-button v-else-if="features.includes('orders.complete') && Number(row.orderStatus) === 40 && row.merchantDeliveredAt && row.paymentMethod === 'offline'"
+                  link type="success" :disabled="busy" @click="showDetail(row)">确认完成</el-button>
                 <el-button v-if="orderManagementAvailable && canConfirm(row)" link type="primary"
-                  :disabled="busy" @click="openConfirmDialog(row)">确认接单</el-button>
+                  :disabled="busy" @click="changeOrder('orders.confirm', row)">确认接单</el-button>
                 <el-button v-if="orderManagementAvailable && canArchive(row)" link type="danger"
                   :disabled="busy" @click="changeOrder('orders.remove', row)">删除</el-button>
               </template>
@@ -914,14 +630,11 @@ function changePage(offset) {
                 <el-table-column label="退货金额" width="95" align="right">
                   <template #default="{ row }">{{ money(row.returnAmount) }}</template>
                 </el-table-column>
-                <el-table-column label="商品及数量" min-width="140">
-                  <template #default="{ row }">{{ formatReturnRequestItems(row) || '—' }}</template>
-                </el-table-column>
                 <el-table-column label="扣回积分" width="85" align="right">
                   <template #default="{ row }">{{ row.clawbackPoints ? `-${row.clawbackPoints}` : '0' }}</template>
                 </el-table-column>
-                <el-table-column label="库存处理" width="105" align="center">
-                  <template #default="{ row }">{{ row.beforeDelivery ? '释放锁定' : (row.restock ? '已回补' : '未回补') }}</template>
+                <el-table-column label="回补库存" width="80" align="center">
+                  <template #default="{ row }">{{ row.restock ? '是' : '否' }}</template>
                 </el-table-column>
                 <el-table-column label="原因" prop="reason" min-width="120" />
               </el-table>
@@ -930,60 +643,6 @@ function changePage(offset) {
               :key="String(detail.orderNo)" :order-no="String(detail.orderNo)" :call="call" :busy="busy" />
             <el-alert v-if="detail?.cancelRequest?.status === 'pending'" class="notice" type="warning" :closable="false"
               title="客户申请取消订单" :description="detail.cancelRequest.reason" />
-            <div v-if="detail?.returnRequest?.status === 'pending'" class="notice">
-              <strong>退货申请</strong>
-              <el-table :data="[detail.returnRequest]" size="small" class="notice">
-                <el-table-column label="申请商品及数量" min-width="180">
-                  <template #default="{ row }">{{ formatReturnRequestItems(row) || '—' }}</template>
-                </el-table-column>
-                <el-table-column label="申请商品金额" min-width="110">
-                  <template #default>{{ returnRequestAmounts ? money(returnRequestAmounts.amount) : '待核对' }}</template>
-                </el-table-column>
-                <el-table-column label="预计待线下退款" min-width="125">
-                  <template #default>{{ returnRequestAmounts?.refund != null ? money(returnRequestAmounts.refund) : '待核对' }}</template>
-                </el-table-column>
-                <el-table-column label="申请原因" prop="reason" min-width="120" />
-                <el-table-column label="状态" width="90"><el-tag type="warning" size="small">待处理</el-tag></el-table-column>
-                <el-table-column label="操作" width="180" fixed="right">
-                  <template #default>
-                    <template v-if="canFulfill && features.includes('orders.returnReview')">
-                      <el-button link type="primary" :disabled="busy" @click="openReturnDialog(detail.returnRequest)">同意退货</el-button>
-                      <el-button link type="danger" :disabled="busy" @click="rejectReturnRequest">驳回</el-button>
-                    </template>
-                  </template>
-                </el-table-column>
-              </el-table>
-              <p class="pricing-hint">预计按全部申请商品计算，实际退款以办理结果和线下收付款为准。</p>
-            </div>
-            <el-alert v-else-if="detail?.returnRequest?.status === 'rejected'" class="notice" type="info" :closable="false"
-              title="上次退货申请已驳回"
-              :description="detail.returnRequest.reviewReason || '—'" />
-            <div v-if="detail?.refundRecords?.length" class="notice">
-              <strong>线下退款记录</strong>
-              <el-table :data="detail.refundRecords" size="small">
-                <el-table-column label="登记时间" min-width="145">
-                  <template #default="{ row }">{{ displayDate(row.refundedAt) }}</template>
-                </el-table-column>
-                <el-table-column label="退款金额" width="95" align="right">
-                  <template #default="{ row }">{{ money(row.amount) }}</template>
-                </el-table-column>
-                <el-table-column label="方式" width="80">
-                  <template #default="{ row }">{{ refundMethods[row.method] }}</template>
-                </el-table-column>
-                <el-table-column label="备注" prop="note" min-width="100" />
-              </el-table>
-            </div>
-            <el-form v-if="canRefundOffline" label-position="top" class="filters" :disabled="busy"
-              @submit.prevent="recordOfflineRefund">
-              <el-form-item label="实际已退款金额（元）"><el-input v-model="refund.amount" inputmode="decimal" /></el-form-item>
-              <el-form-item label="退款方式">
-                <el-select v-model="refund.method">
-                  <el-option v-for="(label, value) in refundMethods" :key="value" :value="value" :label="label" />
-                </el-select>
-              </el-form-item>
-              <el-form-item label="退款备注"><el-input v-model="refund.note" maxlength="200" /></el-form-item>
-              <el-button type="primary" native-type="submit" :loading="busy">登记线下退款</el-button>
-            </el-form>
             <el-form v-if="canReceiveOffline" label-position="top" class="filters" :disabled="busy"
               @submit.prevent="recordOfflineReceipt">
               <el-form-item label="实收金额（元）"><el-input v-model="receipt.amount" inputmode="decimal" /></el-form-item>
@@ -1006,57 +665,27 @@ function changePage(offset) {
                 <el-button :disabled="busy"
                   @click="submitFulfillment('orders.rejectCancel', '拒绝取消', { requestedAt: detail.cancelRequest.requestedAt })">拒绝取消</el-button>
               </template>
-              <el-button v-if="canFulfill && features.includes('orders.updateEta') && [10, 40].includes(Number(detail.orderStatus)) && detail.cancelRequest?.status !== 'pending'"
-                :disabled="busy" @click="promptUpdateEta">修改送达时间</el-button>
+              <el-button v-if="canFulfill && features.includes('orders.cancelReview') && Number(detail.orderStatus) === 10 && detail.merchantPreparedAt && detail.cancelRequest?.status !== 'pending'"
+                type="primary" :disabled="busy" @click="submitFulfillment('orders.dispatch', '开始送货')">开始送货</el-button>
+              <el-button v-if="canFulfill && Number(detail.orderStatus) === 10 && detail.merchantConfirmedAt && !detail.merchantPreparedAt && detail.cancelRequest?.status !== 'pending'"
+                :disabled="busy" @click="submitFulfillment('orders.prepare', '完成配货')">完成配货</el-button>
               <el-button v-if="canFulfill && Number(detail.orderStatus) === 10 && detail.payStatus === 0 && detail.paidAmount === 0 && detail.cancelRequest?.status !== 'pending'"
                 type="danger" plain :disabled="busy" @click="submitFulfillment('orders.cancel', '取消订单')">取消订单</el-button>
-              <el-button v-if="canFulfill && canCompleteOffline(detail)"
-                type="success" :disabled="busy" @click="openCompleteDialog(detail)">确认收款交货</el-button>
-              <el-button v-if="canReturnOrder && detail.returnRequest?.status !== 'pending'" type="warning" :disabled="busy" @click="openReturnDialog()">直接退货</el-button>
+              <el-button v-if="canFulfill && Number(detail.orderStatus) === 40 && detail.merchantDispatchedAt && !detail.merchantDeliveredAt"
+                type="primary" :disabled="busy" @click="submitFulfillment('orders.deliver', '确认交货')">确认交货</el-button>
+              <el-button v-if="canFulfill && features.includes('orders.complete') && Number(detail.orderStatus) === 40 && detail.merchantDeliveredAt"
+                type="success" :disabled="busy" @click="submitFulfillment('orders.complete', '确认完成')">确认完成</el-button>
+              <el-button v-if="canReturnOrder" type="warning" :disabled="busy" @click="openReturnDialog">直接退货</el-button>
               <el-button v-if="canConfirm(detail)" type="primary" :disabled="busy"
-                @click="openConfirmDialog(detail)">确认接单</el-button>
+                @click="changeOrder('orders.confirm', detail)">确认接单</el-button>
               <el-button v-if="canArchive(detail)" type="danger" plain :disabled="busy"
                 @click="changeOrder('orders.remove', detail)">删除（归档）</el-button>
             </template>
           </el-dialog>
-          <el-dialog v-model="confirmDialog.open" title="确认接单（接单后进入「送货中」）" width="min(460px, 92vw)">
-            <el-form label-position="top">
-              <el-form-item :label="confirmDialog.order?.deliveryType === 'pickup' ? '预计可自提时间（选填）' : '预计送达时间（选填）'">
-                <el-input v-model="confirmDialog.eta" maxlength="60" placeholder="如：今天下午 16:00 前" />
-              </el-form-item>
-              <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: -6px;">
-                <el-button v-for="preset in etaPresets" :key="preset" size="small" @click="confirmDialog.eta = preset">{{ preset }}</el-button>
-              </div>
-            </el-form>
-            <template #footer>
-              <el-button :disabled="busy" @click="confirmDialog.open = false">取消</el-button>
-              <el-button type="primary" :loading="busy" @click="submitConfirmOrder">确认接单并开始送货</el-button>
-            </template>
-          </el-dialog>
-          <el-dialog v-model="completeDialog.open" title="确认收款交货" width="min(440px, 92vw)">
-            <p v-if="Number(completeDialog.order?.orderStatus) === 90" class="pricing-hint" style="margin-bottom: 12px;">
-              确认结清该已退货订单的剩余待付金额（如运费）。
-            </p>
-            <p v-else-if="completeDialog.order?.refundDueAmount != null" class="pricing-hint" style="margin-bottom: 12px;">
-              退货后需按当前结余应收全额结清，不支持抹零；确认后将完成交货并结清订单。
-            </p>
-            <p v-else class="pricing-hint" style="margin-bottom: 12px;">确认后将一次性完成：扣减锁定库存、登记线下收款、订单变为「订单完成」并发放积分。</p>
-            <el-form label-position="top">
-              <el-form-item :label="completeDialog.order?.refundDueAmount != null ? '实收金额（元，按退货后应收全额结清）' : '实收金额（元，默认全额应收，支持抹零修改）'">
-                <el-input v-model="completeDialog.amount" inputmode="decimal" :disabled="completeDialog.order?.refundDueAmount != null" />
-              </el-form-item>
-            </el-form>
-            <template #footer>
-              <el-button :disabled="busy" @click="completeDialog.open = false">返回</el-button>
-              <el-button type="success" :loading="busy" @click="submitCompleteOrder">确认收款交货</el-button>
-            </template>
-          </el-dialog>
-          <el-dialog v-model="returnDialog.open" :title="returnDialog.requestedAt !== undefined ? '审核退货申请' : '直接退货'" width="min(700px, 94vw)">
+          <el-dialog v-model="returnDialog.open" title="订单退货（无需客户同意，立即生效）" width="min(700px, 94vw)">
             <div class="pricing-section-head">
               <span>选择各商品本次退货数量（可分次部分退货）</span>
-              <el-button size="small" @click="fillAllReturnQty">
-                {{ returnDialog.requestedAt !== undefined ? '填满申请数量' : '填满可退数量' }}
-              </el-button>
+              <el-button size="small" @click="fillAllReturnQty">一键全退剩余商品</el-button>
             </div>
             <el-table :data="returnDialog.lines" size="small" class="notice">
               <el-table-column label="商品" prop="goodsName" min-width="140" />
@@ -1078,17 +707,11 @@ function changePage(offset) {
                 <el-input v-model="returnDialog.reason" maxlength="200" placeholder="如：客户退回破损/多发货物" />
               </el-form-item>
               <el-form-item>
-                <span v-if="returnBeforeDelivery">交货前退货会自动释放对应的锁定库存</span>
-                <el-checkbox v-else v-model="returnDialog.restock">退货商品回补库存（完好可二次销售时勾选）</el-checkbox>
-              </el-form-item>
-              <el-form-item v-if="canRefundFreight">
-                <el-checkbox v-model="returnDialog.refundFreight">
-                  同时退还运费（{{ money(detail.freightFee) }}）
-                </el-checkbox>
+                <el-checkbox v-model="returnDialog.restock">退货商品回补库存（完好可二次销售时勾选）</el-checkbox>
               </el-form-item>
             </el-form>
             <p class="pricing-hint">
-              本次预计退货 {{ returnPreview.count }} 件，退货金额 {{ money(returnPreview.amount) }}<template v-if="canRefundFreight && returnDialog.refundFreight">（含退运费 {{ money(detail.freightFee) }}）</template>，扣回积分 {{ returnPreview.points }} 分。
+              本次预计退货 {{ returnPreview.count }} 件，退货金额 {{ money(returnPreview.amount) }}，扣回积分 {{ returnPreview.points }} 分。
             </p>
             <template #footer>
               <el-button :disabled="busy" @click="returnDialog.open = false">取消</el-button>

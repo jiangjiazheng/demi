@@ -7,10 +7,6 @@ const { runInNewContext } = require('node:vm');
 const read = (file) => readFileSync(resolve(__dirname, '../..', file), 'utf8');
 const url = (contents) => 'data:text/javascript;base64,' + Buffer.from(contents).toString('base64');
 
-const loadCloudDatabase = () => import(url(read('services/_utils/cloud-database.js')
-  .replace("'../../common/product-image'", JSON.stringify(url(read('common/product-image.js'))))
-  .replace("'../good/sku-pricing'", JSON.stringify(url(read('services/good/sku-pricing.js'))))));
-
 test('brand name is unified as 德米优供 across storefront config and UI', () => {
   const appJson = JSON.parse(read('app.json'));
   assert.equal(appJson.window.navigationBarTitleText, '德米优供');
@@ -59,7 +55,10 @@ test('details buildDisplayTiers formats ranges and highlights active tier by buy
 });
 
 test('cloud-database card() emits specTag and pointsHint while preserving existing fields', async () => {
-  const { createCloudDatabaseRequest } = await loadCloudDatabase();
+  const tiers = url(read('services/good/sku-pricing.js'));
+  const { createCloudDatabaseRequest } = await import(url(read('services/_utils/cloud-database.js')
+    .replace("'../../common/product-image'", JSON.stringify(url(read('common/product-image.js'))))
+    .replace("'../good/sku-pricing'", JSON.stringify(tiers))));
 
   const rows = [
     {
@@ -110,27 +109,4 @@ test('cloud-database card() emits specTag and pointsHint while preserving existi
   assert.equal(list[0].price, 3500);
   assert.equal(list[1].specTag, '');
   assert.equal(list[1].pointsHint, '');
-});
-
-test('order detail and list separate fulfillment from partial returns, including historical labels', async () => {
-  const { createCloudDatabaseRequest } = await loadCloudDatabase();
-  const orders = [
-    { orderNo: '1', orderStatus: '50', orderStatusName: '部分退货' },
-    { orderNo: '2', orderStatus: 50, orderStatusName: '订单完成', merchantPartialReturnedAt: 123 },
-    { orderNo: '3', orderStatus: 40, orderStatusName: '部分退货', merchantDeliveredAt: 100 },
-    { orderNo: '4', orderStatus: 90, orderStatusName: '已退货', merchantPartialReturnedAt: 123 },
-    { orderNo: '5', orderStatus: 50, orderStatusName: '订单完成', returnRequest: { status: 'pending' } },
-  ];
-  const request = createCloudDatabaseRequest({}, async (action, [orderNo]) => ({
-    data: action === 'list' ? { orders } : orders.find((order) => order.orderNo === orderNo),
-  }));
-  const labels = (order) => [order.orderStatusName, order.returnStatusName];
-  const expected = [
-    ['订单完成', ''], ['订单完成', ''], ['已交货·待结算', ''],
-    ['已退货', ''], ['订单完成', '退货审核中'],
-  ];
-  const { data } = await request('fetchOrders', {});
-  assert.deepEqual(data.orders.map(labels), expected);
-  const detail = await request('fetchOrderDetail', { parameter: '1' });
-  assert.deepEqual(labels(detail.data), expected[0]);
 });

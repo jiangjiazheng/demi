@@ -7,7 +7,7 @@ import { cartCount, cartItems, fetchCartGroupData, updateCart } from '../../serv
 function storeDisplayKey({ storeId, storeName }) {
   // 德米云库的模板商品保留 1000，后台新建商品未填店铺时读取为 1。
   if (!config.useMock && dataSource.mode === 'cloud' &&
-      dataSource.cloudEnv === 'content-caterpillar-d0bmec1b4989' &&
+      ['quixotic-lemming-d9e3ynpf934570b', 'content-caterpillar-d0bmec1b4989'].includes(dataSource.cloudEnv) &&
       storeName === '德米' && ['1', '1000'].includes(String(storeId))) {
     return 'demi';
   }

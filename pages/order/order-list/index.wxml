@@ -73,12 +73,6 @@
         />
       </block>
       <view slot="more">
-        <view
-          wx:if="{{order.estimatedDeliveryTime && order.status !== 50 && order.status !== 80 && order.status !== 90}}"
-          style="font-size: 24rpx; color: #134E7A; background: #F0F6FC; padding: 10rpx 16rpx; border-radius: 8rpx; margin-bottom: 12rpx;"
-        >
-          {{order.deliveryType === 'pickup' ? '预计可自提：' : '预计送达：'}}{{order.estimatedDeliveryTime}}
-        </view>
         <view class="price-total">
           <text>总价</text>
           <price fill price="{{order.totalAmount + ''}}" />

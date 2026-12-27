@@ -27,24 +27,7 @@ const value = reactive({
   skuPoints: (initial.skuPoints || initial.prices.map(({ id }) => ({ id, points: 0 }))).map(({ id, points }) => ({
     id, points: String(points ?? 0),
   })),
-  skuFreightUnits: (initial.skuFreightUnits || initial.prices.map(({ id }) => ({ id, freightUnits: 1 }))).map(({ id, freightUnits }) => ({
-    id, freightUnits: String(freightUnits ?? 1),
-  })),
-  skuStocks: (initial.skuStocks || initial.prices.map(({ id }, i) => ({ id, stock: props.detail.skus[i]?.stock ?? 0 }))).map(({ id, stock }) => ({
-    id, stock: String(stock ?? 0),
-  })),
 });
-const newSkus = ref([]);
-function addNewSkuRow() {
-  if (value.prices.length + newSkus.value.length >= 10) {
-    showError('单个商品最多支持 10 个规格');
-    return;
-  }
-  newSkus.value.push({ name: '', amount: '', stock: '0', points: '0', freightUnits: '1' });
-}
-function removeNewSkuRow(index) {
-  newSkus.value.splice(index, 1);
-}
 const uniformPoints = ref('');
 function applyUniformPoints() {
   const text = uniformPoints.value.trim();
@@ -216,53 +199,6 @@ function submit() {
     }
     skuPoints.push({ id, points: Number(text) });
   }
-  const skuFreightUnits = [];
-  for (const { id, freightUnits } of value.skuFreightUnits) {
-    const text = String(freightUnits ?? '').trim() || '1';
-    if (!/^\d+(?:\.\d{1,2})?$/.test(text) || Number(text) < 0 || Number(text) > 100) {
-      showError('运费折算件数须为 0 至 100 的数字（最多两位小数）');
-      return;
-    }
-    skuFreightUnits.push({ id, freightUnits: Number(text) });
-  }
-  const skuStocks = [];
-  for (const { id, stock } of value.skuStocks) {
-    const text = String(stock ?? '').trim();
-    if (!/^\d+$/.test(text) || Number(text) > 999999) {
-      showError('可售库存须为 0 至 999999 的整数');
-      return;
-    }
-    skuStocks.push({ id, stock: Number(text) });
-  }
-  const appendedSkus = [];
-  for (const entry of newSkus.value) {
-    const name = String(entry.name || '').trim();
-    const price = yuanToCents(entry.amount);
-    const stockText = String(entry.stock ?? '').trim() || '0';
-    const pointsText = String(entry.points ?? '').trim() || '0';
-    const freightText = String(entry.freightUnits ?? '').trim() || '1';
-    if (!name || name.length > 80) {
-      showError('新增规格名称须为 1 至 80 个字符');
-      return;
-    }
-    if (!Number.isSafeInteger(price) || price < 0) {
-      showError('新增规格单价须为有效的非负金额（元，最多两位小数）');
-      return;
-    }
-    if (!/^\d+$/.test(stockText) || Number(stockText) > 999999) {
-      showError('新增规格库存须为 0 至 999999 的整数');
-      return;
-    }
-    if (!/^\d+$/.test(pointsText) || Number(pointsText) > 1000000) {
-      showError('新增规格赠送积分须为 0 至 1000000 的整数');
-      return;
-    }
-    if (!/^\d+(?:\.\d{1,2})?$/.test(freightText) || Number(freightText) < 0 || Number(freightText) > 100) {
-      showError('新增规格运费折算件数须为 0 至 100 的数字（最多两位小数）');
-      return;
-    }
-    appendedSkus.push({ name, price, stock: Number(stockText), pointsPerUnit: Number(pointsText), freightUnits: Number(freightText) });
-  }
   emit('save', {
     ...value,
     searchAliases: props.searchAliasesAvailable ? value.searchAliases : undefined,
@@ -270,9 +206,6 @@ function submit() {
     desc: lines(value.desc),
     prices,
     skuPoints,
-    skuFreightUnits,
-    skuStocks,
-    ...(appendedSkus.length ? { newSkus: appendedSkus } : {}),
     pricingRows: Array.isArray(initial.pricingRows) ? rows : undefined,
   });
 }
@@ -373,51 +306,18 @@ function submit() {
           <el-table-column label="规格" min-width="130">
             <template #default="{ $index }">{{ detail.skus[$index]?.specs || '—' }}</template>
           </el-table-column>
-          <el-table-column label="可售库存" min-width="115">
-            <template #default="{ $index }">
-              <el-input v-model.trim="value.skuStocks[$index].stock" inputmode="numeric" aria-label="可售库存" />
-            </template>
+          <el-table-column label="可售库存" width="100">
+            <template #default="{ $index }">{{ detail.skus[$index]?.stock ?? '—' }}</template>
           </el-table-column>
           <el-table-column label="每件赠送积分" min-width="135">
             <template #default="{ $index }">
               <el-input v-model.trim="value.skuPoints[$index].points" inputmode="numeric" aria-label="每件赠送积分" />
             </template>
           </el-table-column>
-          <el-table-column label="运费折算(件)" min-width="125">
-            <template #default="{ $index }">
-              <el-input v-model.trim="value.skuFreightUnits[$index].freightUnits" inputmode="decimal" placeholder="默认 1" aria-label="运费折算(件)" />
-            </template>
-          </el-table-column>
           <el-table-column v-if="!pricingRows.length" label="售价（元）" min-width="140">
             <template #default="{ row }"><el-input v-model="row.amount" inputmode="decimal" aria-label="规格售价（元）" /></template>
           </el-table-column>
         </el-table>
-        <div class="notice">
-          <div class="pricing-section-head">
-            <span style="font-size: 13px; color: #606266;">补录新规格（保存后自动加入商品规格列表）</span>
-            <el-button size="small" :disabled="busy || value.prices.length + newSkus.length >= 10" @click="addNewSkuRow">+ 新增规格</el-button>
-          </div>
-          <el-table v-if="newSkus.length" :data="newSkus" class="notice">
-            <el-table-column label="规格名称" min-width="160">
-              <template #default="{ row }"><el-input v-model.trim="row.name" placeholder="如：整件（10瓶/箱）" /></template>
-            </el-table-column>
-            <el-table-column label="单价（元）" min-width="120">
-              <template #default="{ row }"><el-input v-model.trim="row.amount" inputmode="decimal" placeholder="如：95.00" /></template>
-            </el-table-column>
-            <el-table-column label="初始库存" min-width="110">
-              <template #default="{ row }"><el-input v-model.trim="row.stock" inputmode="numeric" /></template>
-            </el-table-column>
-            <el-table-column label="赠送积分" min-width="110">
-              <template #default="{ row }"><el-input v-model.trim="row.points" inputmode="numeric" /></template>
-            </el-table-column>
-            <el-table-column label="运费折算(件)" min-width="120">
-              <template #default="{ row }"><el-input v-model.trim="row.freightUnits" inputmode="decimal" placeholder="默认 1" /></template>
-            </el-table-column>
-            <el-table-column label="操作" width="80">
-              <template #default="{ $index }"><el-button link type="danger" @click="removeNewSkuRow($index)">移除</el-button></template>
-            </el-table-column>
-          </el-table>
-        </div>
         <section v-if="Array.isArray(initial.pricingRows)" class="notice">
           <div class="pricing-section-head">
             <h2>SKU 阶梯价</h2>
@@ -426,7 +326,7 @@ function submit() {
               <el-option value="per_sku" label="按规格独立计算" />
             </el-select>
           </div>
-          <p v-if="value.tierPricingMode === 'per_sku'">每个规格按自身购买数量独立匹配阶梯价（适合「散卖/包」与「整件/箱」同商品售卖）。每个价格档可单独勾选适用规格，每个规格须保留散客 1 件基础价。</p>
+          <p v-if="value.tierPricingMode === 'per_sku'">每个规格按自身购买数量独立匹配阶梯价（适合「散卖/包」与「整件/箱」同商品售卖）。未填单价的规格不应用该档位，每个规格须保留散客 1 件基础价。</p>
           <p v-else>同商品已选规格合计达到起批量后，按对应档位的规格单价计价。散客 1 件档作为公开售价。</p>
           <el-card v-for="(tier, index) in pricingRows" :key="index" shadow="never" class="notice">
             <el-checkbox :model-value="selectedTiers.has(tier)" :aria-label="'选择价格档 ' + (index + 1)"
