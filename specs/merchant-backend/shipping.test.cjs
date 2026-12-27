@@ -43,7 +43,10 @@ function mockSettingsDb(initial = {}) {
   });
   return {
     docs,
-    command: { or: (clauses) => (doc) => clauses.some((c) => Object.entries(c).every(([k, v]) => doc[k] === v)) },
+    command: {
+      or: (clauses) => (doc) => clauses.some((c) => Object.entries(c).every(([k, v]) => doc[k] === v)),
+      set: (value) => value,
+    },
     collection: col,
     async runTransaction(fn) {
       return fn({ collection: col });
@@ -776,4 +779,76 @@ test('amapMode region resolves precise township via POI + regeo and matches deli
   assert.equal(tianheShip.freightFee, 1500);
   assert.match(tianheShip.hint, /已识别：天河区冼村街道/);
   clearAmapCache();
+});
+
+test('settings.save preserves existing pickupAddress and extra shipping fields, validates pickupAddress, and SettingsPanel binds it', async () => {
+  const { readFileSync } = require('node:fs');
+  const { resolve } = require('node:path');
+  const db = mockSettingsDb({
+    shipping: {
+      _id: 'shipping',
+      key: 'shipping',
+      value: {
+        mode: 'rule',
+        promoLabel: '近郊免运',
+        pickupAddress: '广州市花都区新档口 B2 栋 8 号',
+        customExtraFlag: 'keep-me',
+        baseFee: 1500,
+        freeAmountThreshold: 30000,
+        freeQtyThreshold: 5,
+        freeQtySpuIds: [],
+        deliveryRegions: ['花都区'],
+        excludedRegions: [],
+        outOfRegionPolicy: 'charge',
+      },
+    },
+  });
+
+  const initial = await getSettings(db, { key: 'shipping' });
+  assert.equal(initial.code, 'OK');
+  assert.equal(initial.data.settings.pickupAddress, '广州市花都区新档口 B2 栋 8 号');
+
+  // Omitting pickupAddress keeps the stored value and any unrecognized extra fields.
+  const { pickupAddress: _omitted, ...withoutPickup } = initial.data.settings;
+  const kept = await saveSettings(db, {
+    key: 'shipping',
+    revision: initial.data.revision,
+    value: { ...withoutPickup, baseFee: 2000 },
+  });
+  assert.equal(kept.code, 'OK');
+  assert.equal(kept.data.settings.pickupAddress, '广州市花都区新档口 B2 栋 8 号');
+  const storedAfterKeep = (await db.collection('wholesale_settings').doc('shipping').get()).data.value;
+  assert.equal(storedAfterKeep.pickupAddress, '广州市花都区新档口 B2 栋 8 号');
+  assert.equal(storedAfterKeep.customExtraFlag, 'keep-me');
+  assert.equal(storedAfterKeep.baseFee, 2000);
+
+  // Updating pickupAddress persists cleanly.
+  const updated = await saveSettings(db, {
+    key: 'shipping',
+    revision: kept.data.revision,
+    value: { ...kept.data.settings, pickupAddress: '  广州市花都区新华路 88 号仓  ' },
+  });
+  assert.equal(updated.code, 'OK');
+  assert.equal(updated.data.settings.pickupAddress, '广州市花都区新华路 88 号仓');
+  assert.equal((await db.collection('wholesale_settings').doc('shipping').get()).data.value.customExtraFlag, 'keep-me');
+
+  // Empty or over-length pickupAddress is rejected.
+  const emptyPickup = await saveSettings(db, {
+    key: 'shipping',
+    revision: updated.data.revision,
+    value: { ...updated.data.settings, pickupAddress: '   ' },
+  });
+  assert.equal(emptyPickup.code, 'INVALID_REQUEST');
+  const longPickup = await saveSettings(db, {
+    key: 'shipping',
+    revision: updated.data.revision,
+    value: { ...updated.data.settings, pickupAddress: '地'.repeat(121) },
+  });
+  assert.equal(longPickup.code, 'INVALID_REQUEST');
+
+  // Verify backend/SettingsPanel.vue contains the pickupAddress form binding and payload field.
+  const panelSource = readFileSync(resolve(__dirname, '../../backend/SettingsPanel.vue'), 'utf8');
+  assert.match(panelSource, /v-model="form\.pickupAddress"/);
+  assert.match(panelSource, /const pickupAddress = String\(draft\.pickupAddress \|\| ''\)\.trim\(\)/);
+  assert.match(panelSource, /pickupAddress,/);
 });

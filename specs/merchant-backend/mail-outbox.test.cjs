@@ -44,29 +44,61 @@ test('order and separate return requests create distinct durable tasks', async (
   assert.match(worker.mailContent(Object.values(rows)[1]).text, /破损/);
 });
 
-test('mail retries three times, then marks failure; missing configuration does not use attempts', async () => {
+test('mail retries three times with 2s/4s/8s backoff, then marks failure; missing configuration does not use attempts', async () => {
   const { db, rows } = database();
   await queueMail(db, 'order', { orderNo: '123', orderItemVOs: [] });
   const row = Object.values(rows)[0];
-  await worker.processPending(db, null);
+  row.nextAttemptAt = 1000;
+  let now = 1000;
+  const delays = [];
+  let concurrentAttempts = 0;
+  const clock = () => now;
+  const sleep = async (ms) => {
+    delays.push(ms);
+    assert.equal(row.nextAttemptAt, now + ms);
+    // Simulate a concurrent worker invocation before the backoff expires.
+    await worker.processPending(db, {}, async () => {
+      concurrentAttempts++;
+      throw Error('must not claim during backoff');
+    }, now, { clock, sleep: async () => {} });
+    now += ms;
+  };
+  await worker.processPending(db, null, undefined, now, { clock, sleep });
   assert.equal(row.attempts, 0);
+  assert.deepEqual(delays, []);
   let attempts = 0;
-  await worker.processPending(db, {}, async () => { attempts++; throw Error('offline'); });
+  await worker.processPending(db, {}, async () => { attempts++; throw Error('offline'); }, now, { clock, sleep });
   assert.equal(attempts, 4);
+  assert.equal(concurrentAttempts, 0);
+  assert.deepEqual(delays, [2000, 4000, 8000]);
+  assert.deepEqual(worker.retryDelaysMs, [2000, 4000, 8000]);
   assert.equal(row.status, 'failed');
+  assert.equal(row.nextAttemptAt, 0);
 });
 
-test('successful retry finishes and expired last attempt becomes failed', async () => {
+test('successful retry finishes after single 2s backoff and expired last attempt becomes failed', async () => {
   const { db, rows } = database();
   await queueMail(db, 'order', { orderNo: '123', orderItemVOs: [] });
   const row = Object.values(rows)[0];
+  row.nextAttemptAt = 5000;
+  let now = 5000;
+  const delays = [];
+  const clock = () => now;
+  const sleep = async (ms) => {
+    delays.push(ms);
+    now += ms;
+  };
   let calls = 0;
   await worker.processPending(db, {}, async () => {
     if (++calls === 1) throw Error('offline');
-  });
+  }, now, { clock, sleep });
   assert.equal(calls, 2);
+  assert.deepEqual(delays, [2000]);
   assert.equal(row.status, 'sent');
+  assert.equal(row.nextAttemptAt, 0);
+
   row.status = 'pending'; row.attempts = 4; row.nextAttemptAt = 0;
-  await worker.processPending(db, {}, async () => { throw Error('must not send'); });
+  await worker.processPending(db, {}, async () => { throw Error('must not send'); }, now, { clock, sleep });
   assert.equal(row.status, 'failed');
+  assert.deepEqual(delays, [2000]);
 });

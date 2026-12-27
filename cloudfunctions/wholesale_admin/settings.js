@@ -15,6 +15,7 @@ const depositDefaults = { depositType: 1, depositRate: 10, depositAmount: 0 };
 const shippingDefaults = {
   mode: 'promo_free',
   promoLabel: '开业活动免运费',
+  pickupAddress: '广州市花都区雅瑶综合市场 A10栋13档',
   baseFee: 1500,
   freeAmountThreshold: 15000,
   freeQtyThreshold: 5,
@@ -34,6 +35,9 @@ function shippingFields(raw) {
   return {
     mode: raw.mode === 'rule' ? 'rule' : shippingDefaults.mode,
     promoLabel: typeof raw.promoLabel === 'string' && raw.promoLabel.trim() ? raw.promoLabel.trim() : shippingDefaults.promoLabel,
+    pickupAddress: typeof raw.pickupAddress === 'string' && raw.pickupAddress.trim()
+      ? raw.pickupAddress.trim().slice(0, 120)
+      : shippingDefaults.pickupAddress,
     baseFee: Number.isSafeInteger(Number(raw.baseFee)) && Number(raw.baseFee) >= 0 ? Number(raw.baseFee) : shippingDefaults.baseFee,
     freeAmountThreshold: Number.isSafeInteger(Number(raw.freeAmountThreshold)) && Number(raw.freeAmountThreshold) >= 0
       ? Number(raw.freeAmountThreshold) : shippingDefaults.freeAmountThreshold,
@@ -63,9 +67,15 @@ function shippingFields(raw) {
   };
 }
 
-function mergeShipping(value) {
+function mergeShipping(value, raw) {
   if (!['promo_free', 'rule'].includes(value.mode)) return null;
   if (typeof value.promoLabel !== 'string' || !value.promoLabel.trim() || value.promoLabel.trim().length > 24) return null;
+  const pickupAddress = value.pickupAddress === undefined
+    ? (typeof raw?.pickupAddress === 'string' && raw.pickupAddress.trim()
+      ? raw.pickupAddress.trim().slice(0, 120)
+      : shippingDefaults.pickupAddress)
+    : value.pickupAddress;
+  if (typeof pickupAddress !== 'string' || !pickupAddress.trim() || pickupAddress.trim().length > 120) return null;
   if (!Number.isSafeInteger(value.baseFee) || value.baseFee < 0 || value.baseFee > 1000000) return null;
   if (!Number.isSafeInteger(value.freeAmountThreshold) || value.freeAmountThreshold < 0 || value.freeAmountThreshold > 100000000) return null;
   if (!Number.isSafeInteger(value.freeQtyThreshold) || value.freeQtyThreshold < 0 || value.freeQtyThreshold > 10000) return null;
@@ -94,8 +104,10 @@ function mergeShipping(value) {
   const maxDistanceKm = value.maxDistanceKm === undefined ? shippingDefaults.maxDistanceKm : value.maxDistanceKm;
   if (!validKm(maxDistanceKm, 1000)) return null;
   return {
+    ...(object(raw) ? raw : {}),
     mode: value.mode,
     promoLabel: value.promoLabel.trim(),
+    pickupAddress: pickupAddress.trim(),
     baseFee: value.baseFee,
     freeAmountThreshold: value.freeAmountThreshold,
     freeQtyThreshold: value.freeQtyThreshold,
@@ -243,7 +255,7 @@ const forms = new Map([
   ['payment_config', { read: paymentFields, merge: mergePayment, create: true,
     error: '请检查定金草稿金额或比例。微信支付和定金目前须保持关闭' }],
   ['shipping', { read: shippingFields, merge: mergeShipping, create: true,
-    error: '请检查运费模式、活动文案、基础运费、免运门槛及配送地区（每条最多32字，最多50条）' }],
+    error: '请检查运费模式、活动文案、自提地址、基础运费、免运门槛及配送地区（每条最多32字，最多50条）' }],
 ]);
 
 async function reasonBaseline(db, raw) {

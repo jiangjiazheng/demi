@@ -109,7 +109,7 @@ npm run db:migrate
 | `rightsReasons` | 按售后场景分组的字典，值为原因列表，可用 `default` 作为默认列表 | 售后原因。组 1 为已收货，组 2 为未收货，支持通用组 `default`。原因采用 `{id, desc}` |
 | `deliveryCompanies` | `{ code, name }` 对象数组 | 退货物流公司。公司代码用于关联，应保持稳定 |
 | `payment_config` | 支付总开关及定金规则，字段见 [支付与收款](BUSINESS.md#3-支付与收款) | 后台可保存定金比例和金额草稿。服务端固定线下付款开启、微信付款与定金关闭。单个商品的付款方式维护在商品管理 |
-| `shipping` | `mode`（`promo_free` 默认 / `rule`）、`promoLabel`（默认 `开业活动免运费`，最多 24 字）、`baseFee`（分，默认 1500）、`freeAmountThreshold`（分，0 关闭，默认 15000）、`freeQtyThreshold`（件，0 关闭，默认 5）、`freeQtySpuIds`（指定计入满件免运的商品 ID 数组，空则全店计入）、`deliveryRegions`（允许配送/免运地区关键词数组，空则不限地区）、`outOfRegionPolicy`（`charge` 默认 / `block`） | 运费配置。后台「店铺设置 → 运费配置」维护（`wholesale_admin/settings.js`）；小程序结算预览与 `wholesale_order/shipping.js` 建单事务共用同一语义核算 `freightFee`、`freightLabel`、`paymentAmount = totalAmount + freightFee` |
+| `shipping` | `mode`（`promo_free` 默认 / `rule`）、`promoLabel`（默认 `开业活动免运费`，最多 24 字）、`pickupAddress`（到店自提地址，最多 120 字，默认 `广州市花都区雅瑶综合市场 A10栋13档`）、`baseFee`（分，默认 1500）、`freeAmountThreshold`（分，0 关闭，默认 15000）、`freeQtyThreshold`（件，0 关闭，默认 5）、`freeQtySpuIds`（指定计入满件免运的商品 ID 数组，空则全店计入）、`deliveryRegions`（允许配送/免运地区关键词数组，空则不限地区）、`outOfRegionPolicy`（`charge` 默认 / `block`） | 运费配置。后台「店铺设置 → 运费配置」维护（`wholesale_admin/settings.js`）；小程序结算预览与 `wholesale_order/shipping.js` 建单事务共用同一语义核算 `freightFee`、`freightLabel`、`paymentAmount = totalAmount + freightFee` |
 
 `wholesale_promotions` 存储首页轮播图及「立即订货」跳转的专场数据（`_id` 为 `"0"` 全站商品 / `"1"` 商用洗涤 / `"2"` 餐饮耗材），通过管理云函数 `promotions.list` 与 `promotions.save` 维护商品展示顺序与快照。
 
@@ -215,6 +215,6 @@ npm run db:migrate
 
 新订单和每次成功提交的退货申请都在业务事务内写入 `wholesale_mail_outbox`。此集合包含联系人资料，部署前须创建并验证 ADMINONLY 权限。写入失败会回滚事务。订单号、事件类型及退货申请时间确定任务 ID。
 
-事务提交后，`wholesale_order` 通过 Node.js 工作线程调用同环境的 `wholesale_mail_worker`，最多等 1.5 秒让请求写出。订单包须包含独立的 mail-dispatch.js 文件。邮件函数用事务领取任务，每次最多取 20 条，每批并发 4 条。发送失败在本次调用内最多重试 3 次。sent 表示 SMTP 已接受，failed 表示已达到上限。请求写出不保证送达，启动失败的任务或中断后租约到期的任务会在后续调用中再次检查。可通过管理端手动调用邮件函数处理积压。SMTP 接受后响应丢失可能导致重复提醒。
+事务提交后，`wholesale_order` 通过 Node.js 工作线程调用同环境的 `wholesale_mail_worker`，最多等 1.5 秒让请求写出。订单包须包含独立的 mail-dispatch.js 文件。邮件函数用事务领取任务，每次最多取 20 条，每批并发 4 条。发送失败在本次调用内最多重试 3 次，失败后按递增间隔（2 秒、4 秒、8 秒）退避再试，同时将 `nextAttemptAt` 延后避免并发重复领取；`wholesale_mail_worker` 函数超时时间需配置 ≥ 30 秒（建议 60 秒）以覆盖重试与退避窗口。sent 表示 SMTP 已接受，failed 表示已达到上限。请求写出不保证送达，启动失败的任务或中断后租约到期的任务会在后续调用中再次检查。可通过管理端手动调用邮件函数处理积压。SMTP 接受后响应丢失可能导致重复提醒。
 
 邮件函数使用 TCB_ENV、CLOUDBASE_APIKEY 和 ORDER_SMTP_USER、ORDER_SMTP_AUTH_CODE、ORDER_MAIL_TO，兼容 SUPPORT_SMTP_USER、SUPPORT_SMTP_AUTH_CODE、SUPPORT_MAIL_TO。默认 smtp.qq.com 465。密钥只保存在云函数配置。

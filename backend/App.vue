@@ -16,6 +16,7 @@ import AdminSidebar from './AdminSidebar.vue';
 import { loadNavigation } from './navigation';
 import { showError, showSuccess } from './toast';
 import { centsToYuan, yuanToCents } from './money.mjs';
+import { buildOrderAmountFields } from './orderAmountFields.mjs';
 
 const accessKey = import.meta.env.VITE_PUBLISHABLE_KEY;
 const app = accessKey ? cloudbase.init({
@@ -429,13 +430,7 @@ const detailFields = computed(() => {
     ['订单号', order.orderNo], ['订单状态', fulfillmentStatusName(order)],
     ...(isPartiallyReturned(order) ? [['退货状态', '部分退货']] : []),
     ['付款方式', paymentMethod(order)], ['付款状态', paymentStatus(order)],
-    ...(order.originalPaymentAmount != null ? [['原应付', money(order.originalPaymentAmount)]] : []),
-    [([2, 3, 4].includes(Number(order.payStatus)) ? '订单实收款' : '应付'), money(order.paymentAmount ?? order.totalAmount)], ['已付', money(order.paidAmount)],
-    ['待付', money(order.unpaidAmount)],
-    ...(order.refundDueAmount != null ? [
-      ['待退款', money(order.refundDueAmount)], ['已退款', money(order.refundedAmount ?? 0)],
-    ] : []),
-    ...(order.returnedAmount ? [['累计退货金额', money(order.returnedAmount)]] : []),
+    ...buildOrderAmountFields(order, money),
     ['订单积分', pointsSummary],
     ['配送方式', order.deliveryType === 'pickup' ? '到店自提（免运费）' : '商家配送'],
     ['预计送达时间', order.estimatedDeliveryTime || '—'],
@@ -883,8 +878,9 @@ function changePage(offset) {
           </nav>
           <el-dialog v-model="detailOpen" title="订单详情" width="min(720px, 94vw)" @closed="!detailOpen && (detail = null)">
             <el-descriptions :column="1" border class="order-fields">
-              <el-descriptions-item v-for="[label, value] in detailFields" :key="label" :label="label">
+              <el-descriptions-item v-for="[label, value, hint] in detailFields" :key="label" :label="label">
                 {{ value == null || value === '' ? '—' : value }}
+                <span v-if="hint" style="margin-left: 6px; font-size: 12px; color: #909399;">{{ hint }}</span>
               </el-descriptions-item>
             </el-descriptions>
             <el-table :data="detail?.items || []" size="small" empty-text="没有商品明细">

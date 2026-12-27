@@ -107,6 +107,8 @@ function applySettings(data) {
   const tabList = Array.isArray(data.settings.tabList) ? data.settings.tabList.map(withTabUid) : [];
   form.value = {
     ...data.settings,
+    pickupAddress: typeof data.settings.pickupAddress === 'string' && data.settings.pickupAddress.trim()
+      ? data.settings.pickupAddress.trim() : '广州市花都区雅瑶综合市场 A10栋13档',
     tabList,
     defaultTabKey: tabList.some((tab) => tab.key !== '' && tab.key === data.settings.defaultTabKey)
       ? data.settings.defaultTabKey : null,
@@ -199,9 +201,14 @@ function settingsPayload(key, draft) {
           !Number.isSafeInteger(Number(draft.freeQtyThreshold))) {
         throw new Error('请填写有效的运费金额和件数门槛');
       }
+      const pickupAddress = String(draft.pickupAddress || '').trim();
+      if (!pickupAddress || pickupAddress.length > 120) {
+        throw new Error('请填写到店自提地址（最多 120 字）');
+      }
       return {
         mode: draft.mode,
         promoLabel: String(draft.promoLabel || '').trim(),
+        pickupAddress,
         baseFee: Math.round(draft.baseFeeYuan * 100),
         freeAmountThreshold: Math.round(draft.freeAmountYuan * 100),
         freeQtyThreshold: Number(draft.freeQtyThreshold),
@@ -347,6 +354,9 @@ if (!props.busy) {
           </el-form-item>
           <el-form-item label="免运费展示文案（活动/近郊免运）">
             <el-input v-model="form.promoLabel" :maxlength="24" placeholder="开业活动免运费" style="width: 320px;" />
+          </el-form-item>
+          <el-form-item label="到店自提地址（客户选到店自提时展示）">
+            <el-input v-model="form.pickupAddress" :maxlength="120" placeholder="广州市花都区雅瑶综合市场 A10栋13档" style="max-width: 420px;" />
           </el-form-item>
           <el-form-item label="基础运费（元）">
             <el-input-number v-model="form.baseFeeYuan" :min="0" :max="10000" :precision="2" :step="1" />

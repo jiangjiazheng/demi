@@ -4,7 +4,21 @@ const { getMailConfig, buildOrderSummary, sendSmtpMail } = require('./order-mail
 
 const collection = 'wholesale_mail_outbox';
 const leaseMs = 60000;
+const retryDelaysMs = [2000, 4000, 8000];
 const maxAttempts = 4; // initial attempt plus three retries
+
+function defaultSleep(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return Promise.resolve();
+  const target = Date.now() + ms;
+  return new Promise((resolve) => {
+    const wait = () => {
+      const remaining = target - Date.now();
+      if (remaining <= 0) resolve();
+      else setTimeout(wait, remaining);
+    };
+    setTimeout(wait, ms);
+  });
+}
 
 function mailContent(job) {
   if (job.type === 'order') return { subject: `德米优供新订单提醒 ${job.orderNo}`, text: buildOrderSummary(job.order) };
@@ -34,26 +48,30 @@ async function claim(db, id, now) {
   });
 }
 
-async function finish(db, id, job, sent, now) {
+async function finish(db, id, job, sent, now, retryDelayMs = 0) {
   return db.runTransaction(async tx => {
     const ref = tx.collection(collection).doc(id);
     const result = await ref.get();
     const current = Array.isArray(result.data) ? result.data[0] : result.data;
     if (!current || current.token !== job.token || current.status !== 'pending') return;
     const status = sent ? 'sent' : job.attempts >= maxAttempts ? 'failed' : 'pending';
-    await ref.update({ status, nextAttemptAt: 0, updatedAt: now, token: '' });
+    const nextAttemptAt = status === 'pending' ? now + retryDelayMs : 0;
+    await ref.update({ status, nextAttemptAt, updatedAt: now, token: '' });
     return status;
   });
 }
 
-async function processPending(db, config, send = sendSmtpMail, now = Date.now()) {
+async function processPending(db, config, send = sendSmtpMail, now, options = {}) {
   if (!config) { console.warn('Mail configuration missing'); return { configured: false }; }
-  const { data } = await db.collection(collection).where({ status: 'pending', nextAttemptAt: db.command.lte(now) }).orderBy('nextAttemptAt', 'asc').limit(20).get();
+  const clock = typeof options.clock === 'function' ? options.clock : Date.now;
+  const sleep = typeof options.sleep === 'function' ? options.sleep : defaultSleep;
+  const queryNow = now ?? clock();
+  const { data } = await db.collection(collection).where({ status: 'pending', nextAttemptAt: db.command.lte(queryNow) }).orderBy('nextAttemptAt', 'asc').limit(20).get();
   // Each invocation handles the current batch, including previously interrupted jobs.
   for (let offset = 0; offset < data.length; offset += 4) {
     await Promise.all(data.slice(offset, offset + 4).map(async row => {
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
-        const job = await claim(db, row._id, Date.now());
+        const job = await claim(db, row._id, clock());
         if (!job) return;
         let sent = false;
         try {
@@ -62,7 +80,12 @@ async function processPending(db, config, send = sendSmtpMail, now = Date.now())
         } catch {
           console.warn('Order notification send failed', job.attempts);
         }
-        if (await finish(db, row._id, job, sent, Date.now()) !== 'pending') return;
+        const retryDelayMs = sent || job.attempts >= maxAttempts
+          ? 0
+          : (retryDelaysMs[job.attempts - 1] ?? retryDelaysMs[retryDelaysMs.length - 1]);
+        const status = await finish(db, row._id, job, sent, clock(), retryDelayMs);
+        if (status !== 'pending') return;
+        await sleep(retryDelayMs);
       }
     }));
   }
@@ -81,3 +104,4 @@ exports.main = async () => {
 };
 exports.processPending = processPending;
 exports.mailContent = mailContent;
+exports.retryDelaysMs = retryDelaysMs;
