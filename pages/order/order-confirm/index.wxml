@@ -99,9 +99,8 @@
         </block>
       </view>
     </view>
-    <view class="pay-item" wx:if="{{settleDetailData.deliveryFeeHint}}">
-      <text />
-      <text class="pay-item__right primary" style="font-size: 22rpx;">{{settleDetailData.deliveryFeeHint}}</text>
+    <view class="delivery-fee-hint-row" wx:if="{{settleDetailData.deliveryFeeHint}}">
+      <text class="delivery-fee-hint">{{settleDetailData.deliveryFeeHint}}</text>
     </view>
     <!-- 暂先隐藏活动优惠与优惠券
     <view class="pay-item">
