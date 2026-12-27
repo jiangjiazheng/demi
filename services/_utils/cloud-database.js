@@ -788,16 +788,16 @@ export function createCloudDatabaseRequest(db, requestOrder) {
         deliveryFee = shippingBaseFee;
         deliveryFeeLabel = '';
         const hints = [];
-        if (freeAmt > 0) hints.push(`再买¥${formatYuan(freeAmt - totalAmount)}`);
+        if (freeAmt > 0) hints.push(`再购¥${formatYuan(freeAmt - totalAmount)}`);
         if (freeQty > 0) {
           const needText = formatFreightUnits(freeQtyHundredths - eligibleHundredths);
-          hints.push(spuSet ? `再选${needText}件指定商品` : `再买${needText}件`);
+          hints.push(spuSet ? `指定商品再购${needText}件` : `再购${needText}件`);
         }
         const prefix = hasDriving
           ? `${distDesc}，`
           : (effectiveOutOfRegion ? `${regionLabel ? `${regionLabel}，` : ''}超出近郊免运范围，` : '');
         deliveryFeeHint = hints.length
-          ? `${prefix}${hints.join('或')}即可免运费`
+          ? `${prefix}${hints.join('或')}可免运费`
           : (hasDriving ? `${distDesc}，按基础运费收取` : (effectiveOutOfRegion ? `${regionLabel ? `${regionLabel}，` : ''}超出近郊免运范围，按基础运费收取` : ''));
       }
     }
