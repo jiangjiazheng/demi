@@ -13,9 +13,10 @@ Page({
     tabs: [
       { key: -1, text: '全部' },
       { key: OrderStatus.PENDING_PAYMENT, text: '待付款', info: '' },
-      { key: OrderStatus.PENDING_DELIVERY, text: '待发货', info: '' },
-      { key: OrderStatus.PENDING_RECEIPT, text: '待收货', info: '' },
+      { key: OrderStatus.PENDING_DELIVERY, text: '待确认', info: '' },
+      { key: OrderStatus.PENDING_RECEIPT, text: '送货中', info: '' },
       { key: OrderStatus.COMPLETE, text: '已完成', info: '' },
+      { key: OrderStatus.RETURNED, text: '退货', info: '' },
     ],
     curTab: -1,
     orderList: [],
@@ -69,7 +70,8 @@ Page({
     this.orderListRequestId = requestId;
     const pageNum = this.page.num;
     const parameter = { pageSize: this.page.size, pageNum };
-    if (statusCode !== -1) parameter.orderStatus = statusCode;
+    if (statusCode === OrderStatus.RETURNED) parameter.afterServiceOnly = true;
+    else if (statusCode !== -1) parameter.orderStatus = statusCode;
     this.setData({ listLoading: 1 });
     try {
       const { data } = await fetchOrders({ parameter });
@@ -77,6 +79,7 @@ Page({
       const orderList = data.orders.map((order) => {
         const goodsList = (order.orderItemVOs || []).map((goods, index) => ({
           id: goods.id ?? goods.skuId,
+          itemId: String(goods.id ?? goods.skuId ?? ''),
           originalIndex: index,
           thumb: goods.goodsPictureUrl ? cosThumb(goods.goodsPictureUrl, 70) : '',
           title: goods.goodsName,
@@ -87,6 +90,7 @@ Page({
           specs: (goods.specifications || []).map((spec) => spec.specValue),
           price: goods.tagPrice || goods.actualPrice,
           num: goods.buyQuantity,
+          returnedQuantity: Number(goods.returnedQuantity) || 0,
           titlePrefixTags: goods.tagText ? [{ text: goods.tagText }] : [],
         }));
         const { isMultiStore, storeGroups, headerStoreName } = groupOrderGoodsByStore(
@@ -97,6 +101,7 @@ Page({
         return {
           id: order.orderId ?? order.orderNo,
           orderNo: order.orderNo,
+          returnRequestedAt: order.returnRequest?.requestedAt,
           parentOrderNo: order.parentOrderNo,
           storeId: order.storeId,
           storeName: headerStoreName,
@@ -104,8 +109,26 @@ Page({
           storeGroups,
           status: order.orderStatus,
           statusDesc: order.orderStatusName,
-          amount: Number(order.payStatus) === 2 ? (order.paidAmount ?? order.paymentAmount) : order.paymentAmount,
-          amountLabel: order.paymentMethod === 'offline' && Number(order.payStatus) !== 2 ? '应付' : '实付',
+          returnStatusName: order.returnStatusName,
+          ...(() => {
+            if (Number(order.orderStatus) === 90) {
+              if (Number(order.refundDueAmount) > 0) {
+                return { amount: order.refundDueAmount, amountLabel: '待退款' };
+              }
+              if (Number(order.refundedAmount) > 0) {
+                return { amount: order.refundedAmount, amountLabel: '已退款' };
+              }
+              return { amount: order.returnedAmount ?? order.totalAmount ?? 0, amountLabel: '已退货' };
+            }
+            const paid = [2, 3, 4].includes(Number(order.payStatus)) || (order.paymentMethod !== 'offline' && !!order.paymentVO?.paySuccessTime);
+            return {
+              amount: order.originalPaymentAmount == null && [2, 3, 4].includes(Number(order.payStatus))
+                ? (order.paidAmount ?? order.paymentAmount) : order.paymentAmount,
+              amountLabel: order.originalPaymentAmount != null
+                ? (paid ? '退款后实付' : '退货后应付')
+                : (order.paymentMethod === 'offline' && !paid ? '应付' : '实付'),
+            };
+          })(),
           totalAmount: order.totalAmount,
           logisticsNo: order.logisticsVO?.logisticsNo,
           createTime: order.createTime,
@@ -113,6 +136,8 @@ Page({
           buttons: order.buttonVOs || [],
           groupInfoVo: order.groupInfoVo,
           freightFee: order.freightFee,
+          deliveryType: order.deliveryType,
+          estimatedDeliveryTime: order.estimatedDeliveryTime || '',
         };
       });
       const next = this.data.orderList.concat(orderList);

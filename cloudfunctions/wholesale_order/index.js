@@ -3,6 +3,7 @@ const cloud = require('wx-server-sdk');
 const cloudbase = require('@cloudbase/node-sdk');
 const { orderNumberValues } = require('./order-number');
 const { cancelOrder } = require('./cancellation');
+const { applyReturnRequest, cancelReturnRequest } = require('./return-request');
 const { CheckoutError, createOrder } = require('./checkout');
 
 const { issuePricingReference } = require('./pricing-reference');
@@ -10,6 +11,7 @@ const { PricingError, quoteTiers } = require('./pricing');
 const { customerKey, readOptionalDocument } = require('./pricing-rules');
 const { grantOrderPoints, pointsCollection, ledgerCollection } = require('./points');
 const { presignTosPut } = require('./tos');
+const { estimateDrivingRoute } = require('./amap');
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 let database;
@@ -25,7 +27,7 @@ function getDatabase() {
 const orderStatuses = [5, 10, 40, 50];
 const pendingActions = new Set(['changeAddress', 'requestInvoice']);
 
-const stripOwner = ({ _openid, ...order }) => order;
+const stripOwner = ({ _openid, refundRecords, ...order }) => order;
 const success = (data) => ({ success: true, code: 'Success', data });
 
 function orderTime(row) {
@@ -54,12 +56,19 @@ async function readOrders(db, openid, action, parameter) {
   const pageNum = Math.max(1, Math.min(10000, Math.floor(Number(parameter?.pageNum) || 1)));
   const pageSize = Math.max(1, Math.min(100, Math.floor(Number(parameter?.pageSize) || 20)));
   const filter = { _openid: openid, hiddenByUser: command.neq(true) };
-  if (parameter?.orderStatus != null) {
+  const afterServiceOnly = parameter?.afterServiceOnly === true;
+  if (!afterServiceOnly && parameter?.orderStatus != null) {
     const status = Number(parameter.orderStatus);
     if (!Number.isSafeInteger(status)) throw new CheckoutError('订单状态无效');
     filter.orderStatus = command.in([status, String(status)]);
   }
-  const query = orders.where(filter);
+  const afterSales = afterServiceOnly ? command.or([
+    { orderStatus: command.in([90, '90']) },
+    { returnedAmount: command.gt(0) },
+    { merchantPartialReturnedAt: command.gt(0) },
+    { 'returnRequest.status': command.in(['pending', 'approved', 'rejected', 'cancelled']) },
+  ]) : null;
+  const query = orders.where(afterSales ? command.and([filter, afterSales]) : filter);
   const { total } = await query.count();
   let rows;
   if (total <= 200) {
@@ -78,7 +87,7 @@ async function readOrders(db, openid, action, parameter) {
   return success({ orders: rows.map(stripOwner), totalCount: total, pageNum, pageSize });
 }
 
-const finishedStatuses = [50, '50', 80, '80'];
+const finishedStatuses = [50, '50', 80, '80', 90, '90'];
 
 async function hideOrder(db, openid, orderNo) {
   const { command } = db;
@@ -88,19 +97,21 @@ async function hideOrder(db, openid, orderNo) {
   }
   const orders = db.collection('wholesale_orders');
   const { data } = await orders.where({ _openid: openid, orderNo: command.in(orderNumberValues(orderNo)) })
-    .field({ _id: true, orderStatus: true, hiddenByUser: true }).limit(2).get();
+    .field({ _id: true }).limit(2).get();
   if (data.length !== 1) return { success: false, message: '订单不存在或订单号异常' };
-  const order = data[0];
-  if (!finishedStatuses.includes(order.orderStatus)) return { success: false, message: '仅支持隐藏已完成或已取消的订单' };
-  if (!order.hiddenByUser) {
-    const target = { _id: order._id, _openid: openid, orderStatus: command.in(finishedStatuses) };
-    const result = await orders.where(target).update({ hiddenByUser: true });
-    if (!result.updated) {
-      const current = await orders.where({ ...target, hiddenByUser: true }).count();
-      if (!current.total) return { success: false, message: '订单已变更，请刷新重试' };
+  return db.runTransaction(async (transaction) => {
+    const doc = transaction.collection('wholesale_orders').doc(data[0]._id);
+    const { data: result } = await doc.get();
+    const order = Array.isArray(result) ? result[0] : result;
+    if (!order || order._openid !== openid) throw new CheckoutError('订单不存在');
+    if (!finishedStatuses.includes(order.orderStatus)) throw new CheckoutError('仅支持隐藏已完成、已取消或已退货的订单');
+    if (order.returnRequest?.status === 'pending' || order.refundDueAmount > 0 ||
+        (order.refundDueAmount != null && order.unpaidAmount > 0)) {
+      throw new CheckoutError('退货或退款处理完成前不能隐藏订单');
     }
-  }
-  return { success: true, code: 'Success', data: true };
+    if (!order.hiddenByUser) await doc.update({ hiddenByUser: true });
+    return success(true);
+  });
 }
 
 async function confirmReceivedOrder(db, openid, payload) {
@@ -223,13 +234,21 @@ exports.main = async (event) => {
   if (pendingActions.has(action)) {
     return { success: false, message: '此订单操作尚未开放' };
   }
-  if (!['count', 'hide', 'avatar.upload', 'pricing.quote', 'pricing.reference', 'points.summary', 'create', 'detail', 'list', 'cancel', 'applyCancel', 'confirmReceived'].includes(action)) return { success: false, message: '不支持的订单操作' };
+  if (!['count', 'hide', 'avatar.upload', 'pricing.quote', 'pricing.reference', 'points.summary', 'shipping.estimate', 'create', 'detail', 'list', 'cancel', 'applyCancel', 'applyReturn', 'cancelReturn', 'confirmReceived'].includes(action)) return { success: false, message: '不支持的订单操作' };
 
   try {
     if (action === 'avatar.upload') return await uploadAvatar(OPENID, event.args?.[0]);
     const db = getDatabase();
     const { command } = db;
+    if (action === 'shipping.estimate') {
+      const shippingDoc = await readOptionalDocument(db.collection('wholesale_settings').doc('shipping'));
+      const shippingCfg = shippingDoc?.value ?? shippingDoc;
+      if (shippingCfg?.distanceEnabled !== true) return success(null);
+      return success(await estimateDrivingRoute(shippingCfg, event.args?.[0]?.address));
+    }
     if (['cancel', 'applyCancel'].includes(action)) return success(await cancelOrder(db, OPENID, event.args?.[0], action === 'applyCancel'));
+    if (action === 'applyReturn') return success(await applyReturnRequest(db, OPENID, event.args?.[0]));
+    if (action === 'cancelReturn') return success(await cancelReturnRequest(db, OPENID, event.args?.[0]));
     if (action === 'confirmReceived') return await confirmReceivedOrder(db, OPENID, event.args?.[0]);
     if (action === 'points.summary') return await readUserPoints(db, OPENID);
     if (action === 'pricing.reference') return success(await issuePricingReference(db, OPENID));

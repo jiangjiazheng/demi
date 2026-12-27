@@ -46,6 +46,7 @@ export const OrderButtonTypes = {
   REBUY: 9, // 再次购买
   INVITE_GROUPON: 11,
   APPLY_CANCEL: 12, //邀请好友拼团
+  CANCEL_RETURN: 13, // 撤销退货申请
 };
 
 // 售后服务按钮类型

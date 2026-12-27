@@ -1,9 +1,11 @@
 const cloud = require('wx-server-sdk');
 const nodemailer = require('nodemailer');
+const { handleWechatHttp } = require('./wechat-http');
 
 const customerMessageTypes = new Set(['text', 'image', 'miniprogrampage']);
 
 exports.main = async (event) => {
+  if (event?.httpMethod) return handleWechatHttp(event, sendAlert);
   const { SOURCE, OPENID } = cloud.getWXContext();
   const { SUPPORT_WECHAT_CALLBACK_SOURCE, SUPPORT_WECHAT_ORIGINAL_ID } = process.env;
 
@@ -29,6 +31,11 @@ exports.main = async (event) => {
     return transfer;
   }
 
+  await sendAlert();
+  return transfer;
+};
+
+async function sendAlert() {
   try {
     const { SUPPORT_SMTP_USER, SUPPORT_SMTP_AUTH_CODE, SUPPORT_MAIL_TO } = process.env;
     if (!SUPPORT_SMTP_USER || !SUPPORT_SMTP_AUTH_CODE || !SUPPORT_MAIL_TO) {
@@ -40,9 +47,9 @@ exports.main = async (event) => {
       port: 465,
       secure: true,
       auth: { user: SUPPORT_SMTP_USER, pass: SUPPORT_SMTP_AUTH_CODE },
-      connectionTimeout: 1500,
-      greetingTimeout: 1500,
-      socketTimeout: 2000,
+      connectionTimeout: 900,
+      greetingTimeout: 900,
+      socketTimeout: 900,
     });
     await transport.sendMail({
       from: SUPPORT_SMTP_USER,
@@ -55,5 +62,4 @@ exports.main = async (event) => {
     console.warn('Customer service alert email was not sent');
   }
 
-  return transfer;
-};
+}

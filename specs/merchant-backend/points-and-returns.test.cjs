@@ -4,6 +4,7 @@ const { resolve } = require('node:path');
 const { test } = require('node:test');
 const { runInNewContext } = require('node:vm');
 const { createOrder } = require('../../cloudfunctions/wholesale_order/checkout');
+const { cancelOrder } = require('../../cloudfunctions/wholesale_order/cancellation');
 const { handleRequest } = require('../../cloudfunctions/wholesale_admin/orders');
 const { customerKey } = require('../../cloudfunctions/wholesale_admin/pricing-rules');
 
@@ -15,12 +16,14 @@ function loadOrderIndex() {
     '@cloudbase/node-sdk': { init() { throw new Error('unexpected init'); } },
     './order-number': require('../../cloudfunctions/wholesale_order/order-number'),
     './cancellation': require('../../cloudfunctions/wholesale_order/cancellation'),
+    './return-request': require('../../cloudfunctions/wholesale_order/return-request'),
     './checkout': require('../../cloudfunctions/wholesale_order/checkout'),
     './pricing-reference': require('../../cloudfunctions/wholesale_order/pricing-reference'),
     './pricing': require('../../cloudfunctions/wholesale_order/pricing'),
     './pricing-rules': require('../../cloudfunctions/wholesale_order/pricing-rules'),
     './points': require('../../cloudfunctions/wholesale_order/points'),
     './tos': require('../../cloudfunctions/wholesale_order/tos'),
+    './amap': require('../../cloudfunctions/wholesale_order/amap'),
   };
   runInNewContext(readFileSync(resolve(__dirname, '../../cloudfunctions/wholesale_order/index.js'), 'utf8'), {
     exports,
@@ -130,6 +133,51 @@ function createFixture() {
   return { store, db: makeDb(store) };
 }
 
+test('pre-delivery returns release inventory once and adjust the amount used for completion or cancellation', async () => {
+  for (const scenario of ['pending-cancel', 'shipping-complete', 'shipping-return-all']) {
+    const { store, db } = createFixture();
+    const created = await createOrder(db, 'user-1', {
+      requestId: 'req-pre-return-' + scenario,
+      userAddressReq: { addressId: 'addr1' },
+      goodsRequestList: [{ spuId: '10000001', skuId: 'sku-5kg', quantity: 2 }],
+      expectedLines: [{ spuId: '10000001', skuId: 'sku-5kg', quantity: 2, price: 3000 }],
+      totalAmount: 6000,
+    });
+    const orderNo = created.data.orderNo;
+    const manage = (event) => handleRequest(db, 'admin-1', { orderNo, ...event });
+    const row = () => Object.values(store.wholesale_orders)[0];
+    const sku = () => store.wholesale_goods.g1.skuList[0];
+    if (scenario !== 'pending-cancel') assert.equal((await manage({ action: 'orders.confirm' })).code, 'OK');
+
+    const all = scenario === 'shipping-return-all';
+    const request = { action: 'orders.return', requestId: 'req-first-return-' + scenario,
+      items: [{ itemId: '1', quantity: all ? 2 : 1 }] };
+    assert.equal((await manage(request)).code, 'OK');
+    assert.equal((await manage(request)).code, 'OK');
+    assert.equal(row().returnRecords.length, 1);
+    assert.equal(row().orderItemVOs[0].buyQuantity, 2);
+    assert.equal(row().unpaidAmount, all ? 0 : 3000);
+    assert.equal(sku().lockedStockQuantity, all ? 0 : 1);
+    assert.equal(sku().stockQuantity, all ? 20 : 19);
+
+    if (scenario === 'pending-cancel') {
+      assert.equal(row().orderStatus, 10);
+      assert.deepEqual(await cancelOrder(db, 'user-1', { orderNo }, false), { cancelled: true });
+      assert.equal(sku().stockQuantity, 20);
+    } else if (all) {
+      assert.equal(row().orderStatus, 90);
+      assert.equal(row().paidAmount, 0);
+    } else {
+      assert.equal(row().orderStatusName, '送货中');
+      assert.equal((await manage({ action: 'orders.complete', expectedPaymentAmount: 6000 })).code, 'INVALID_REQUEST');
+      assert.equal((await manage({ action: 'orders.complete', expectedPaymentAmount: 3000 })).code, 'OK');
+      assert.equal(row().paidAmount, 3000);
+      assert.equal(sku().stockQuantity, 19);
+    }
+    assert.equal(sku().lockedStockQuantity, 0);
+  }
+});
+
 test('SKU points snapshot, offline complete grant, partial return clawback into negative balance, and restock', async () => {
   const { store, db } = createFixture();
   const { readUserPoints } = loadOrderIndex();
@@ -213,9 +261,33 @@ test('SKU points snapshot, offline complete grant, partial return clawback into 
   assert.equal(store.wholesale_goods.g1.skuList[1].stockQuantity, 18); // 20 - 3 + 1 restocked
   const afterRet1 = Object.values(store.wholesale_orders)[0];
   assert.equal(afterRet1.orderStatus, 50);
-  assert.equal(afterRet1.orderStatusName, '部分退货');
+  assert.equal(afterRet1.orderStatusName, '订单完成');
+  assert.ok(afterRet1.merchantPartialReturnedAt);
   assert.equal(afterRet1.returnedAmount, 5000);
   assert.equal(afterRet1.pointsClawedBackAmount, 30);
+  assert.equal(afterRet1.paidAmount, 21000);
+  assert.equal(afterRet1.paymentAmount, 16000);
+  assert.equal(afterRet1.refundDueAmount, 5000);
+  assert.equal((await handleRequest(db, 'admin-1', { action: 'orders.remove', orderNo })).code, 'INVALID_REQUEST');
+
+  const refund = (requestId, amount, uid = 'admin-1') => handleRequest(db, uid, {
+    action: 'orders.refundOffline', orderNo, requestId, amount, method: 'transfer',
+  });
+  assert.notEqual((await refund('refund-fixture-001', 3000, 'user-1')).code, 'OK');
+  assert.equal((await refund('refund-fixture-001', 3000)).code, 'OK');
+  assert.equal((await refund('refund-fixture-001', 3000)).code, 'OK');
+  assert.equal((await refund('refund-fixture-001', 1000)).code, 'INVALID_REQUEST');
+  assert.equal((await refund('refund-fixture-002', 2001)).code, 'INVALID_REQUEST');
+  const halfRefund = (await handleRequest(db, 'admin-1', { action: 'orders.detail', orderNo })).data;
+  assert.equal(halfRefund.refundDueAmount, 2000);
+  assert.equal(halfRefund.refundedAmount, 3000);
+  assert.equal(halfRefund.refundRecords.length, 1);
+  assert.equal(halfRefund.refundRecords[0].operatorUid, 'admin-1');
+  assert.equal((await refund('refund-fixture-002', 2000)).code, 'OK');
+  const settled = (await handleRequest(db, 'admin-1', { action: 'orders.detail', orderNo })).data;
+  assert.equal(settled.refundDueAmount, 0);
+  assert.equal(settled.refundRecords.length, 2);
+  assert.equal(settled.payStatus, 3);
 
   // 6. Partial return #2: return remaining 2x 5kg + 2x 20kg (snapshot 2*10 + 2*30 = 80pts) WITHOUT restock
   const ret2 = await handleRequest(db, 'admin-1', {
@@ -239,6 +311,13 @@ test('SKU points snapshot, offline complete grant, partial return clawback into 
   assert.equal(afterRet2.orderStatusName, '已退货');
   assert.equal(afterRet2.returnedAmount, 21000);
   assert.equal(afterRet2.pointsClawedBackAmount, 110);
+  assert.equal(afterRet2.refundDueAmount, 16000);
+  assert.equal((await refund('refund-fixture-003', 16000)).code, 'OK');
+  const fullyRefunded = (await handleRequest(db, 'admin-1', { action: 'orders.detail', orderNo })).data;
+  assert.equal(fullyRefunded.paidAmount, 21000);
+  assert.equal(fullyRefunded.refundedAmount, 21000);
+  assert.equal(fullyRefunded.refundDueAmount, 0);
+  assert.equal(fullyRefunded.payStatus, 4);
 
   // 7. Customer points summary exposes negative balance and ledger without _openid
   const summary = await readUserPoints(db, 'user-1');
@@ -280,9 +359,12 @@ test('partial return on delivered-but-uncompleted order claws back 0 and only gr
   assert.equal(ret.code, 'OK');
   assert.equal(ret.data.clawbackPoints, 0);
   assert.equal(Object.values(store.wholesale_orders)[0].plannedPoints, 90);
+  assert.equal(Object.values(store.wholesale_orders)[0].unpaidAmount, 15000);
+  assert.equal(Object.values(store.wholesale_orders)[0].refundDueAmount, 0);
 
   // Now complete -> grants only 90 points (for the 3 non-returned units)
   assert.equal((await handleRequest(db, 'admin-1', { action: 'orders.complete', orderNo })).code, 'OK');
+  assert.equal(Object.values(store.wholesale_orders)[0].paidAmount, 15000);
   const key = customerKey('user-1');
   assert.equal(store.wholesale_user_points[key].balance, 90);
 });

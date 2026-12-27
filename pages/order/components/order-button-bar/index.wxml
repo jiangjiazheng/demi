@@ -34,5 +34,102 @@
     </t-button>
   </view>
 </view>
-<t-toast id="t-toast" />
-<t-dialog id="t-dialog" />
+<view catchtap="noop">
+  <t-popup
+    visible="{{returnSheetVisible}}"
+    placement="bottom"
+    bind:visible-change="onReturnSheetVisibleChange"
+  >
+    <view class="return-sheet">
+      <view class="return-sheet__header">
+        <text class="return-sheet__title">申请退货</text>
+        <view class="return-sheet__close" catchtap="closeReturnSheet">
+          <t-icon name="close" size="40rpx" color="#666666" />
+        </view>
+      </view>
+
+      <view class="return-sheet__quick">
+        <view class="return-sheet__quick-tip">想直接和商家沟通？点击下方联系（自动复制订单号）</view>
+        <view class="return-sheet__quick-actions">
+          <button
+            class="return-quick-btn return-quick-btn--primary"
+            open-type="contact"
+            catchtap="onCopyOrderNoForReturn"
+          >
+            <view class="return-quick-btn__icon"><t-icon name="service" size="32rpx" color="#ffffff" /></view>
+            <text>联系在线客服</text>
+          </button>
+          <button
+            class="return-quick-btn"
+            catchtap="onCallMerchantForReturn"
+          >
+            <view class="return-quick-btn__icon"><t-icon name="call" size="32rpx" color="#333333" /></view>
+            <text>拨打商家电话</text>
+          </button>
+        </view>
+      </view>
+
+      <view class="return-sheet__section-head">
+        <text class="return-sheet__section-title">或直接提交退货申请</text>
+        <text class="return-sheet__fill-all" catchtap="onFillAllReturnQty">一键全退</text>
+      </view>
+
+      <scroll-view scroll-y class="return-sheet__goods-list">
+        <view
+          wx:for="{{returnLines}}"
+          wx:key="itemId"
+          class="return-goods-item"
+        >
+          <image wx:if="{{item.thumb}}" class="return-goods-item__img" src="{{item.thumb}}" mode="aspectFill" />
+          <view class="return-goods-item__info">
+            <view class="return-goods-item__title">{{item.title}}</view>
+            <view wx:if="{{item.specsText}}" class="return-goods-item__specs">{{item.specsText}}</view>
+            <view class="return-goods-item__max">最多可退 {{item.maxQty}} 件</view>
+          </view>
+          <view class="return-goods-item__stepper">
+            <t-stepper
+              value="{{item.quantity}}"
+              min="{{0}}"
+              max="{{item.maxQty}}"
+              step="{{1}}"
+              theme="filled"
+              data-index="{{index}}"
+              bind:change="onReturnQtyChange"
+            />
+          </view>
+        </view>
+      </scroll-view>
+
+      <view class="return-sheet__reason">
+        <view class="return-sheet__presets">
+          <view
+            wx:for="{{returnReasonPresets}}"
+            wx:key="*this"
+            class="return-preset-tag {{returnReason === item ? 'return-preset-tag--active' : ''}}"
+            data-reason="{{item}}"
+            catchtap="onPickReturnReasonPreset"
+          >{{item}}</view>
+        </view>
+        <textarea
+          wx:if="{{returnSheetVisible}}"
+          class="return-sheet__textarea"
+          value="{{returnReason}}"
+          maxlength="200"
+          cursor-spacing="40"
+          placeholder="请补充退货原因（如破损、发错、多余数量等）"
+          bindinput="onReturnReasonInput"
+        />
+      </view>
+
+      <view class="return-sheet__footer">
+        <button
+          class="return-submit-btn"
+          disabled="{{returnSubmitting}}"
+          catchtap="onSubmitReturnRequest"
+        >{{returnSubmitting ? '提交中…' : '提交退货申请'}}</button>
+      </view>
+    </view>
+  </t-popup>
+  <t-toast id="t-toast" />
+  <t-dialog id="t-dialog" />
+</view>

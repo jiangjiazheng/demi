@@ -163,6 +163,10 @@ npm run db:migrate
 
 计划使用受保护的 `wholesale_payment_records` 集合。客户端不直接读写，管理员通过 `orders.receiveOffline` 登记。上线前先核对集合与权限，再在管理云函数设置 `WHOLESALE_OFFLINE_RECEIPTS=true`。未启用时接口拒绝登记。流水记录订单号、幂等请求编号、金额（整数分）、方式、备注、操作者及时间。仅允许给已交货的线下订单登记，可部分付款。流水与订单已付、待付及付款状态在同一事务更新，收齐后订单进入交易完成。零金额订单在交货时完成，不生成收款流水。上线前须验证同一请求重复提交、并发提交、事务回滚及普通账号访问限制。
 
+线下退货保留原应收 `originalPaymentAmount`，更新 `paymentAmount`、`unpaidAmount` 和待退款 `refundDueAmount`。管理员使用 `orders.refundOffline` 登记实际已退的款项，按幂等请求编号将记录写入订单内的 `refundRecords`，并更新 `refundedAmount`、`refundDueAmount` 和付款状态。金额以整数分存储，`paidAmount` 保留退款前累计实收。退款记录只在管理接口返回，客户侧只能读取汇总。无需新增集合，旧订单不自动补录退款流水。
+
+订单内的 `returnRequest` 保存最近一次客户申请，状态为 `pending`、`approved`、`rejected` 或 `cancelled`。`requestedAt` 用于审核时匹配申请版本，新版小程序撤销时也传入。批准时记录 `approvedQuantity` 和 `approvedAmount`，对应退货流水以 `applicationRequestedAt` 关联原申请。后台 `orders.list` 支持在同一次列表请求中按 `afterSales` 筛选 `pendingReturn` 或 `refundDue`。
+
 发货物流公司新写入 `logisticsVO.logisticsCompanyName`。小程序和后台兼容读取历史 `logisticsCompany`。
 
 
