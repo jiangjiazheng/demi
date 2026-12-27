@@ -402,6 +402,7 @@ test('checkout calculates shipping fee using authoritative SKU freightUnits', as
 test('rule mode supports combo keywords, excludedRegions, near-area free shipping and far-area thresholds', async () => {
   const rule = {
     mode: 'rule',
+    promoLabel: '近郊订单免运',
     baseFee: 1500,
     freeAmountThreshold: 30000,
     freeQtyThreshold: 5,
@@ -419,7 +420,7 @@ test('rule mode supports combo keywords, excludedRegions, near-area free shippin
     { provinceName: '广东省', cityName: '广州市', districtName: '花都区', detailAddress: '时代天境(花都)' },
   );
   assert.equal(huaduLocal.freightFee, 0);
-  assert.equal(huaduLocal.label, '近郊免运费');
+  assert.equal(huaduLocal.label, '近郊订单免运');
 
   // Baiyun Renhe -> near-area free shipping
   const baiyunRenhe = calculateShipping(
@@ -429,7 +430,7 @@ test('rule mode supports combo keywords, excludedRegions, near-area free shippin
     { provinceName: '广东省', cityName: '广州市', districtName: '白云区', detailAddress: '人和镇鹤亭村' },
   );
   assert.equal(baiyunRenhe.freightFee, 0);
-  assert.equal(baiyunRenhe.label, '近郊免运费');
+  assert.equal(baiyunRenhe.label, '近郊订单免运');
 
   // Huadu Timian (excluded) under thresholds -> charged with prefix hint
   const timianShort = calculateShipping(
@@ -624,13 +625,13 @@ test('calculateShipping applies real driving duration/distance rules and falls b
   // Within 30 minutes -> near-area free shipping with distance hint
   const near = calculateShipping(cfg, [{ spuId: 'b', quantity: 1, freightUnits: 0.1 }], 1000, huaduAddr, { distanceKm: 18.2, durationMinutes: 28 });
   assert.equal(near.freightFee, 0);
-  assert.equal(near.label, '近郊免运费');
+  assert.equal(near.label, '开业活动免运费');
   assert.equal(near.hint, '距档口约18.2公里（车程约28分钟）');
 
   // Within 15 km even if > 30 min (traffic jam) -> near-area free shipping
   const nearKm = calculateShipping(cfg, [{ spuId: 'b', quantity: 1, freightUnits: 0.1 }], 1000, huaduAddr, { distanceKm: 14.5, durationMinutes: 35 });
   assert.equal(nearKm.freightFee, 0);
-  assert.equal(nearKm.label, '近郊免运费');
+  assert.equal(nearKm.label, '开业活动免运费');
 
   // Over 30 min AND over 15 km, under thresholds -> charged with distance + remaining hint
   const farShort = calculateShipping(cfg, [{ spuId: 'b', quantity: 6, freightUnits: 0.1 }], 6000, huaduAddr, { distanceKm: 28.4, durationMinutes: 42 });
@@ -654,7 +655,7 @@ test('calculateShipping applies real driving duration/distance rules and falls b
   // driving === null -> seamlessly falls back to keyword rules (方案 2)
   const fallback = calculateShipping(cfg, [{ spuId: 'b', quantity: 1, freightUnits: 0.1 }], 1000, huaduAddr, null);
   assert.equal(fallback.freightFee, 0);
-  assert.equal(fallback.label, '近郊免运费');
+  assert.equal(fallback.label, '开业活动免运费');
   assert.equal(fallback.hint, '');
 
   // settings.save validates and persists distance fields
@@ -725,6 +726,7 @@ test('amapMode region resolves precise township via POI + regeo and matches deli
 
   const cfg = {
     mode: 'rule',
+    promoLabel: '花都城区免运',
     baseFee: 1500,
     freeAmountThreshold: 30000,
     freeQtyThreshold: 5,
@@ -742,7 +744,7 @@ test('amapMode region resolves precise township via POI + regeo and matches deli
   assert.equal(hetingEst.resolvedAddress.township, '人和镇');
   const hetingShip = calculateShipping(cfg, [{ spuId: 'b', quantity: 1, freightUnits: 0.1 }], 1000, hetingAddr, hetingEst);
   assert.equal(hetingShip.freightFee, 0);
-  assert.equal(hetingShip.label, '近郊免运费');
+  assert.equal(hetingShip.label, '花都城区免运');
   assert.equal(hetingShip.hint, '已识别：白云区人和镇');
 
   // Huadu complex without street name -> POI + regeo resolves '新华街道' -> FREE
@@ -751,7 +753,7 @@ test('amapMode region resolves precise township via POI + regeo and matches deli
   assert.equal(shidaiEst.resolvedAddress.township, '新华街道');
   const shidaiShip = calculateShipping(cfg, [{ spuId: 'b', quantity: 1, freightUnits: 0.1 }], 1000, shidaiAddr, shidaiEst);
   assert.equal(shidaiShip.freightFee, 0);
-  assert.equal(shidaiShip.label, '近郊免运费');
+  assert.equal(shidaiShip.label, '花都城区免运');
   assert.equal(shidaiShip.hint, '已识别：花都区新华街道');
 
   // Huadu Timian -> NOT in deliveryRegions -> under thresholds charged ¥15, meeting thresholds free

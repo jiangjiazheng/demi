@@ -210,3 +210,11 @@ npm run db:migrate
 - `wholesale_number_sequences` 权限为「无权限」(ADMINONLY)。`goods` 计数器继续在商品编号分配中使用，编号分配和商品写入在同一事务内。首次上线前核对现有商品公开编号后初始化缺失的 `goods` 文档 `{ "last": 10000000 }`，已存在的计数器不得重置或覆盖。`orders` 计数器仅为历史兼容保留，新订单不再读取或更新它，也不依赖它存在。
 - 部署订单函数后验证真实 PGDoc 的事务冲突处理、并发订单号不重复、重复建单不扣两次库存及按新旧编号查单。回滚到旧版订单函数前，必须核对并修正历史 `orders` 计数器，否则旧版可能生成重复编号；不得直接清除计数器。
 - 历史记录：旧环境 `quixotic-lemming-d9e3ynpf934570b` 曾于 2026-12-18 核对现有 29 条商品未占用 `10000000+` 号段后，创建 `wholesale_number_sequences` 并初始化 `goods`（`last: 10000000`）与 `orders`（`date: "00000000", last: 0`）。旧环境现已停用；新环境的计数器必须按当前实际数据单独核对，不能用本条历史记录推定。
+
+## 订单与退货邮件提醒
+
+新订单和每次成功提交的退货申请都在业务事务内写入 `wholesale_mail_outbox`。此集合包含联系人资料，部署前须创建并验证 ADMINONLY 权限。写入失败会回滚事务。订单号、事件类型及退货申请时间确定任务 ID。
+
+事务提交后，`wholesale_order` 通过 Node.js 工作线程调用同环境的 `wholesale_mail_worker`，最多等 1.5 秒让请求写出。订单包须包含独立的 mail-dispatch.js 文件。邮件函数用事务领取任务，每次最多取 20 条，每批并发 4 条。发送失败在本次调用内最多重试 3 次。sent 表示 SMTP 已接受，failed 表示已达到上限。请求写出不保证送达，启动失败的任务或中断后租约到期的任务会在后续调用中再次检查。可通过管理端手动调用邮件函数处理积压。SMTP 接受后响应丢失可能导致重复提醒。
+
+邮件函数使用 TCB_ENV、CLOUDBASE_APIKEY 和 ORDER_SMTP_USER、ORDER_SMTP_AUTH_CODE、ORDER_MAIL_TO，兼容 SUPPORT_SMTP_USER、SUPPORT_SMTP_AUTH_CODE、SUPPORT_MAIL_TO。默认 smtp.qq.com 465。密钥只保存在云函数配置。

@@ -1,6 +1,8 @@
 const { CheckoutError } = require('./checkout');
 const { orderNumberValues } = require('./order-number');
 const { groupOrderItems } = require('./order-stock');
+const { dispatchMail } = require('./mail-dispatch');
+const { queueMail } = require('./mail-outbox');
 
 function validateOrderNo(orderNo) {
   if (!(typeof orderNo === 'string' || Number.isSafeInteger(orderNo)) ||
@@ -52,7 +54,7 @@ async function applyReturnRequest(db, openid, payload = {}) {
   }).field({ _id: true }).limit(2).get();
   if (data.length !== 1) throw new CheckoutError('订单不存在或订单号异常');
 
-  return db.runTransaction(async (transaction) => {
+  const application = await db.runTransaction(async (transaction) => {
     const doc = transaction.collection('wholesale_orders').doc(data[0]._id);
     const result = await doc.get();
     const row = Array.isArray(result.data) ? result.data[0] : result.data;
@@ -110,8 +112,11 @@ async function applyReturnRequest(db, openid, payload = {}) {
       returnRequest: db.command.set(returnRequest),
       ...(row.archivedByMerchant ? { archivedByMerchant: false } : {}),
     });
+    await queueMail(transaction, 'return', row, returnRequest);
     return { pending: true, returnRequest };
   });
+  await dispatchMail();
+  return application;
 }
 
 async function cancelReturnRequest(db, openid, payload = {}) {

@@ -1,0 +1,83 @@
+const { randomUUID } = require('node:crypto');
+const cloudbase = require('@cloudbase/node-sdk');
+const { getMailConfig, buildOrderSummary, sendSmtpMail } = require('./order-mail');
+
+const collection = 'wholesale_mail_outbox';
+const leaseMs = 60000;
+const maxAttempts = 4; // initial attempt plus three retries
+
+function mailContent(job) {
+  if (job.type === 'order') return { subject: `德米优供新订单提醒 ${job.orderNo}`, text: buildOrderSummary(job.order) };
+  if (job.type !== 'return') throw new Error('Unsupported notification');
+  const request = job.request || {};
+  const lines = (request.items || []).map(item => `- ${item.goodsName || '商品'}${item.specs ? `（${item.specs}）` : ''} × ${item.quantity}`);
+  return { subject: `德米优供退货申请 ${job.orderNo}`, text: [
+    '德米优供收到退货申请', `订单号：${job.orderNo}`,
+    `联系人：${job.order?.logisticsVO?.receiverName || '未填'}（${job.order?.logisticsVO?.receiverPhone || '未填'}）`,
+    `退货原因：${request.reason || '未填'}`, '退货商品：', ...lines, '请登录商家后台查看并处理。',
+  ].join('\r\n') };
+}
+
+async function claim(db, id, now) {
+  return db.runTransaction(async tx => {
+    const ref = tx.collection(collection).doc(id);
+    const result = await ref.get();
+    const job = Array.isArray(result.data) ? result.data[0] : result.data;
+    if (!job || job.status !== 'pending' || job.nextAttemptAt > now) return null;
+    if (job.attempts >= maxAttempts) {
+      await ref.update({ status: 'failed', token: '', updatedAt: now });
+      return null;
+    }
+    const token = randomUUID();
+    await ref.update({ token, nextAttemptAt: now + leaseMs, attempts: job.attempts + 1 });
+    return { ...job, token, attempts: job.attempts + 1 };
+  });
+}
+
+async function finish(db, id, job, sent, now) {
+  return db.runTransaction(async tx => {
+    const ref = tx.collection(collection).doc(id);
+    const result = await ref.get();
+    const current = Array.isArray(result.data) ? result.data[0] : result.data;
+    if (!current || current.token !== job.token || current.status !== 'pending') return;
+    const status = sent ? 'sent' : job.attempts >= maxAttempts ? 'failed' : 'pending';
+    await ref.update({ status, nextAttemptAt: 0, updatedAt: now, token: '' });
+    return status;
+  });
+}
+
+async function processPending(db, config, send = sendSmtpMail, now = Date.now()) {
+  if (!config) { console.warn('Mail configuration missing'); return { configured: false }; }
+  const { data } = await db.collection(collection).where({ status: 'pending', nextAttemptAt: db.command.lte(now) }).orderBy('nextAttemptAt', 'asc').limit(20).get();
+  // Each invocation handles the current batch, including previously interrupted jobs.
+  for (let offset = 0; offset < data.length; offset += 4) {
+    await Promise.all(data.slice(offset, offset + 4).map(async row => {
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        const job = await claim(db, row._id, Date.now());
+        if (!job) return;
+        let sent = false;
+        try {
+          await send({ ...config, ...mailContent(job) });
+          sent = true;
+        } catch {
+          console.warn('Order notification send failed', job.attempts);
+        }
+        if (await finish(db, row._id, job, sent, Date.now()) !== 'pending') return;
+      }
+    }));
+  }
+  return { configured: true, processed: data.length };
+}
+
+exports.main = async () => {
+  const { TCB_ENV, CLOUDBASE_APIKEY } = process.env;
+  if (!TCB_ENV || !CLOUDBASE_APIKEY) throw new Error('Database access is not configured');
+  const db = cloudbase.init({
+    env: TCB_ENV,
+    accessKey: CLOUDBASE_APIKEY,
+    serviceUrl: `https://${TCB_ENV}.api.tcloudbasegateway.com`,
+  }).database();
+  return processPending(db, getMailConfig());
+};
+exports.processPending = processPending;
+exports.mailContent = mailContent;

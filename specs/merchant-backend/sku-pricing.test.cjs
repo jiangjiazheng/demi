@@ -40,6 +40,7 @@ function fixture({ failWrite = () => false } = {}) {
     wholesale_pricing_rules: {},
     wholesale_pricing_roles: { catalog: { roles: [{ id: custom, name: '团购' }] } },
     wholesale_cart: {},
+    wholesale_mail_outbox: {},
     wholesale_number_sequences: { goods: { last: 10000000 }, orders: { date: '00000000', last: 0 } },
   };
 

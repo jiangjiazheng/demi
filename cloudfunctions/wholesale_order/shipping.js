@@ -237,7 +237,7 @@ function calculateShipping(rawConfig, items, goodsAmount, address = null, drivin
   if (hasDriving && !isOutOfRegion) {
     return {
       freightFee: 0,
-      label: '近郊免运费',
+      label: config.promoLabel || DEFAULT_SHIPPING.promoLabel,
       hint: distDesc,
       isPromoFree: false,
       blocked: false,
@@ -246,7 +246,7 @@ function calculateShipping(rawConfig, items, goodsAmount, address = null, drivin
   if (!hasDriving && hasRegionRule && regionCheckAddr && !isOutOfRegion) {
     return {
       freightFee: 0,
-      label: '近郊免运费',
+      label: config.promoLabel || DEFAULT_SHIPPING.promoLabel,
       hint: regionLabel,
       isPromoFree: false,
       blocked: false,

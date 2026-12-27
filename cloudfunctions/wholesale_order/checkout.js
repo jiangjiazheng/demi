@@ -4,7 +4,8 @@ const { loadTiers } = require('./pricing');
 const { normalizePoints } = require('./points');
 const { calculateShipping, normalizeFreightUnits } = require('./shipping');
 const { estimateDrivingRoute } = require('./amap');
-const { notifyNewOrder } = require('./order-mail');
+const { dispatchMail } = require('./mail-dispatch');
+const { queueMail } = require('./mail-outbox');
 
 const DEFAULT_PICKUP_ADDRESS = '广州市花都区雅瑶综合市场 A10栋13档';
 
@@ -347,11 +348,10 @@ async function createOrder(db, openid, input) {
       await ref.update({ items: command.set(items), updatedAt: db.serverDate() });
     }
     await orderDoc.set(order);
+    await queueMail(transaction, 'order', order);
     return { existed: false, order, result: orderResult(order) };
   });
-  if (!createdOrder.existed && createdOrder.order) {
-    await notifyNewOrder(createdOrder.order).catch(() => {});
-  }
+  if (!createdOrder.existed) await dispatchMail();
   return createdOrder.result;
 }
 

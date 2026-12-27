@@ -762,7 +762,7 @@ export function createCloudDatabaseRequest(db, requestOrder) {
       if (hasDriving) deliveryFeeHint = distDesc;
     } else if (effectiveHasRegionRule && address && !effectiveOutOfRegion) {
       deliveryFee = 0;
-      deliveryFeeLabel = '近郊免运费';
+      deliveryFeeLabel = shippingPromoLabel;
       deliveryFeeHint = hasDriving ? distDesc : regionLabel;
     } else {
       const freeQtyHundredths = freeQty * 100;

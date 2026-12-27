@@ -345,7 +345,7 @@ if (!props.busy) {
               <el-radio-button value="rule">按规则收运费</el-radio-button>
             </el-radio-group>
           </el-form-item>
-          <el-form-item label="活动免运费文案（下单页与订单详情展示）">
+          <el-form-item label="免运费展示文案（活动/近郊免运）">
             <el-input v-model="form.promoLabel" :maxlength="24" placeholder="开业活动免运费" style="width: 320px;" />
           </el-form-item>
           <el-form-item label="基础运费（元）">
