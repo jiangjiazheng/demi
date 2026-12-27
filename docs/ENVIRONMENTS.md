@@ -48,3 +48,10 @@
 小程序开发版 1.0.7 已通过 GitHub Actions 上传，运行 52130342816 成功，源码为 main 的 e715ea9。此次未包含本地未提交的运费配置改动。体验版设置状态未确认。
 
 商家后台静态页面已发布为 demi-admin-012，产物 index-9B7SkSrG.js。线上首页及 JavaScript 与本地构建逐字节一致，包含免运费展示文案设置标签。发布地址沿用本文的后台生产网址。未进行登录后人工操作验收。
+
+2026-12-28 部署记录（源码 `main` 的 `8db8426`，生产环境 `content-caterpillar-d0bmec1b4989`）：
+- **`wholesale_admin` 云函数**：沿用 `Nodejs24.11`、`10s` 超时、`1024 MB` 内存与 `InstallDependency: TRUE`（不含 `node_modules` 上传）更新代码，原有 7 个环境变量键名完整保留，`Status: Active`（`CodeSize: 59537`）。已下载线上 `settings.js` 核对与本地一致且含 `pickupAddress`；无管理员权限的 CLI 调用烟测返回 `FORBIDDEN`（`当前账号没有商家后台权限`）。
+- **`wholesale_mail_worker` 云函数**：沿用 `Nodejs24.11`、`90s` 超时、`1024 MB` 内存与 `InstallDependency: FALSE`（单文件 `esbuild` 打包）更新代码，原有 4 个环境变量键名完整保留，`Status: Active`（`CodeSize: 458885`）。已下载线上 `index.js` 与本地构建产物逐字节核对一致（SHA-256 `811c54578ce192f658e78fe1a1a6e1f9dc7c0390a20a2c3ba4d78525d82599bb`）；空队列烟测返回 `{"configured":true,"processed":0}`。
+- **商家后台网页（`demi-admin`）**：已发布为 **`demi-admin-013`**，产物 `assets/index-DPIaWpHb.js`（已核验包含「到店自提地址」「退货后应收」「实际已收」「已抹零」「净实收」且移除旧文案「订单实收款」）。线上 `demi-admin` 首页及 JS 产物与本地构建 SHA-256 逐字节一致，根目录静态托管已同步（未用 `--prune`，`__auth/` 与 `cloud-admin/` 完整保留，MD5 eTag 核对一致）。
+- **未验证项**：未进行登录后人工浏览器实测（运费保存是否保留自提地址、订单详情金额展示），未做真实 QQ 邮箱网络闪断重试实测，未做真实微信小程序下单/退货联调。
+
