@@ -58,8 +58,10 @@ test('category filters use applied cents, ignore stale requests and retry a fail
 test('order tab switch preserves the current result and displays unpaid offline orders as payable', async () => {
   const requests = [];
   const groupOrderGoodsByStore = runInNewContext(read('pages/order/store-groups.js').replace('export ', '') + '\ngroupOrderGoodsByStore;');
+  const formatEtaDisplay = (v) => String(v || '').trim();
   const page = loadPage('pages/order/order-list/index.js', {
     groupOrderGoodsByStore,
+    formatEtaDisplay,
     OrderStatus: { PENDING_PAYMENT: 5, PENDING_DELIVERY: 10, PENDING_RECEIPT: 40, COMPLETE: 50 },
     fetchOrdersCount: async () => ({ data: [] }),
     fetchOrders({ parameter }) {

@@ -1,6 +1,7 @@
 const { customerPricing, listCustomerPricing, listCustomerDirectory, manageRoles } = require('./customer-pricing');
 const { receiveOffline, refundOffline } = require('./payments');
 const { fulfill } = require('./fulfillment');
+const { normalizeEtaInput } = require('./eta');
 const { adjustCustomerPoints } = require('./points');
 const fulfillmentActions = ['orders.prepare', 'orders.dispatch', 'orders.deliver', 'orders.complete', 'orders.return', 'orders.rejectReturn', 'orders.cancel', 'orders.approveCancel', 'orders.rejectCancel', 'orders.updateEta'];
 const { listGoods, detailGoods, saveGoods, createGoods, archiveGoods, removeGoodsBatch } = require('./goods');
@@ -68,7 +69,7 @@ async function updateOrder(db, orders, filter, event, uid) {
       if (rawEta !== undefined && typeof rawEta !== 'string') {
         return { code: 'INVALID_REQUEST', message: '预计送达时间格式无效' };
       }
-      const eta = typeof rawEta === 'string' ? rawEta.trim() : '';
+      const eta = typeof rawEta === 'string' ? normalizeEtaInput(rawEta) : '';
       if (eta.length > 60) {
         return { code: 'INVALID_REQUEST', message: '预计送达时间最多 60 字' };
       }

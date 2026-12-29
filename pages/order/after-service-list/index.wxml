@@ -55,9 +55,7 @@
     >
       <!-- 空态 -->
       <view slot="empty" class="empty-wrapper">
-        <t-empty size="240rpx" textColor="#999999" textSize="28rpx" src="{{emptyImg}}">
-          暂无退款或售后申请记录
-        </t-empty>
+        <t-empty image="{{emptyImg}}" description="暂无退款或售后申请记录" />
       </view>
     </wr-load-more>
   </t-pull-down-refresh>

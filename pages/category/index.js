@@ -39,12 +39,14 @@ Page({
     return {
       title: '德米优供 · 全品类批发选品',
       path: '/pages/category/index',
+      imageUrl: 'https://demi-photo.tos-cn-guangzhou.volces.com/goods/ui/share-cover-5x4.jpg',
     };
   },
 
   onShareTimeline() {
     return {
       title: '德米优供 · 全品类批发选品',
+      imageUrl: 'https://demi-photo.tos-cn-guangzhou.volces.com/goods/ui/share-cover-5x4.jpg',
     };
   },
 });

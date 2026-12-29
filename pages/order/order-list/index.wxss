@@ -46,6 +46,9 @@
 }
 .empty-wrapper {
   height: calc(100vh - 88rpx);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .btn-bar {
   margin-top: 20rpx;

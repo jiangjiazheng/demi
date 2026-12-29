@@ -2,6 +2,7 @@ import { OrderStatus } from '../config';
 import { fetchOrders, fetchOrdersCount } from '../../../services/order/orderList';
 import { cosThumb } from '../../../utils/util';
 import { groupOrderGoodsByStore } from '../store-groups';
+import { formatEtaDisplay } from '../eta';
 
 Page({
   page: {
@@ -138,6 +139,7 @@ Page({
           freightFee: order.freightFee,
           deliveryType: order.deliveryType,
           estimatedDeliveryTime: order.estimatedDeliveryTime || '',
+          estimatedDeliveryTimeDisplay: formatEtaDisplay(order.estimatedDeliveryTime),
         };
       });
       const next = this.data.orderList.concat(orderList);

@@ -1,6 +1,7 @@
 const { groupOrderItems, remainingLockedItems, releaseOrConsume, restockOrderItems } = require('./order-stock');
 const { grantOrderPoints, clawbackReturnPoints, plannedOrderPoints, normalizePoints } = require('./points');
 const { offlineBalance } = require('./payments');
+const { normalizeEtaInput } = require('./eta');
 
 const invalid = message => ({ code: 'INVALID_REQUEST', message });
 const success = { code: 'OK', data: null };
@@ -274,7 +275,7 @@ async function fulfill(db, transaction, doc, row, event, uid) {
     if (event.estimatedDeliveryTime !== undefined && typeof event.estimatedDeliveryTime !== 'string') {
       return invalid('预计送达时间格式无效');
     }
-    const eta = typeof event.estimatedDeliveryTime === 'string' ? event.estimatedDeliveryTime.trim() : '';
+    const eta = typeof event.estimatedDeliveryTime === 'string' ? normalizeEtaInput(event.estimatedDeliveryTime) : '';
     if (eta.length > 60) return invalid('预计送达时间最多 60 字');
     await doc.update({ estimatedDeliveryTime: eta });
     return { code: 'OK', data: { order: { orderNo: row.orderNo, orderStatus: row.orderStatus, estimatedDeliveryTime: eta } } };

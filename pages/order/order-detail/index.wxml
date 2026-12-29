@@ -16,7 +16,7 @@
           wx:if="{{order.estimatedDeliveryTime && order.orderStatus !== 50 && order.orderStatus !== 80 && order.orderStatus !== 90}}"
           style="margin-top: 10rpx; font-size: 26rpx; font-weight: 500; color: #FFF8E6;"
         >
-          {{order.deliveryType === 'pickup' ? '预计可自提：' : '预计送达：'}}{{order.estimatedDeliveryTime}}
+          {{order.deliveryType === 'pickup' ? '预计可自提：' : '预计送达：'}}{{_order.estimatedDeliveryTimeDisplay || order.estimatedDeliveryTime}}
         </view>
         <view class="desc">
           <block wx:if="{{ order.holdStatus === 1 }}">

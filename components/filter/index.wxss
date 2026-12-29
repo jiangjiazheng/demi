@@ -37,8 +37,24 @@
 .filter-left-content .filter-item .filter-price {
   display: flex;
   flex-direction: column;
-  margin-left: 6rpx;
-  justify-content: space-between;
+  margin-left: 8rpx;
+  justify-content: center;
+  gap: 5rpx;
+}
+
+.filter-left-content .filter-item .sort-arrow {
+  width: 0;
+  height: 0;
+  border-left: 8rpx solid transparent;
+  border-right: 8rpx solid transparent;
+}
+
+.filter-left-content .filter-item .sort-arrow--up {
+  border-bottom: 9rpx solid #bbb;
+}
+
+.filter-left-content .filter-item .sort-arrow--down {
+  border-top: 9rpx solid #bbb;
 }
 
 .filter-left-content .filter-item .wr-filter {

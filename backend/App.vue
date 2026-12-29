@@ -17,6 +17,7 @@ import { loadNavigation } from './navigation';
 import { showError, showSuccess } from './toast';
 import { centsToYuan, yuanToCents } from './money.mjs';
 import { buildOrderAmountFields } from './orderAmountFields.mjs';
+import { formatEtaDisplay, isEtaOverdue, normalizeEtaInput } from './orderEta.mjs';
 
 const accessKey = import.meta.env.VITE_PUBLISHABLE_KEY;
 const app = accessKey ? cloudbase.init({
@@ -108,17 +109,20 @@ const confirmDialog = reactive({
   order: null,
   eta: '',
 });
-const etaPresets = ['今天下午', '今天晚上', '明天上午', '明天下午'];
+const etaPresets = ['今天下午', '今天晚上', '明天上午', '明天下午', '后天上午', '后天下午'];
+function applyEtaPreset(preset) {
+  confirmDialog.eta = normalizeEtaInput(preset);
+}
 function openConfirmDialog(order) {
   if (!orderManagementAvailable.value || !canConfirm(order)) return;
   confirmDialog.order = order;
-  confirmDialog.eta = order.estimatedDeliveryTime || '';
+  confirmDialog.eta = order.estimatedDeliveryTime ? formatEtaDisplay(order.estimatedDeliveryTime) : '';
   confirmDialog.open = true;
 }
 async function submitConfirmOrder() {
   const order = confirmDialog.order;
   if (!order) return;
-  const eta = String(confirmDialog.eta || '').trim();
+  const eta = normalizeEtaInput(confirmDialog.eta);
   if (eta.length > 60) {
     showError('预计送达时间最多 60 字');
     return;
@@ -178,15 +182,15 @@ async function promptUpdateEta() {
   const order = detail.value;
   if (!order) return;
   const res = await ElMessageBox.prompt('填写新的预计送达时间（自提单为预计可自提时间，留空可清除）', '修改送达时间', {
-    inputValue: order.estimatedDeliveryTime || '',
-    inputPlaceholder: '如：今天下午 16:00 前',
-    inputValidator: (v) => !v || v.trim().length <= 60 || '最多 60 字',
+    inputValue: order.estimatedDeliveryTime ? formatEtaDisplay(order.estimatedDeliveryTime) : '',
+    inputPlaceholder: '如：今天下午 16:00 前 / 后天上午',
+    inputValidator: (v) => !v || normalizeEtaInput(v).length <= 60 || '最多 60 字',
     confirmButtonText: '保存',
     cancelButtonText: '取消',
   }).catch(() => null);
   if (!res) return;
   return run(async () => {
-    const eta = String(res.value || '').trim();
+    const eta = normalizeEtaInput(res.value);
     const result = await call('orders.updateEta', { orderNo: String(order.orderNo), estimatedDeliveryTime: eta });
     detail.value.estimatedDeliveryTime = eta;
     applyOrderUpdate(result);
@@ -433,7 +437,9 @@ const detailFields = computed(() => {
     ...buildOrderAmountFields(order, money),
     ['订单积分', pointsSummary],
     ['配送方式', order.deliveryType === 'pickup' ? '到店自提（免运费）' : '商家配送'],
-    ['预计送达时间', order.estimatedDeliveryTime || '—'],
+    ['预计送达时间', order.estimatedDeliveryTime
+      ? `${formatEtaDisplay(order.estimatedDeliveryTime)}${isEtaOverdue(order.estimatedDeliveryTime, order.orderStatus) ? '（已过预计时间）' : ''}`
+      : '—'],
     ['收货信息', contact], ['物流单号', address.logisticsNo], ['备注', order.remark],
   ];
 });
@@ -811,9 +817,14 @@ function changePage(offset) {
             </el-table-column>
             <el-table-column label="订单状态" min-width="105">
               <template #default="{ row }">
-                <el-tag :type="statusFor(row)?.type || 'info'">
-                  {{ fulfillmentStatusName(row) }}
-                </el-tag>
+                <div style="display: flex; flex-direction: column; gap: 4px; align-items: flex-start;">
+                  <el-tag :type="statusFor(row)?.type || 'info'">
+                    {{ fulfillmentStatusName(row) }}
+                  </el-tag>
+                  <el-tag v-if="isEtaOverdue(row.estimatedDeliveryTime, row.orderStatus)" type="warning" size="small">
+                    已过预计时间
+                  </el-tag>
+                </div>
               </template>
             </el-table-column>
             <el-table-column label="售后状态" min-width="135">
@@ -1021,7 +1032,7 @@ function changePage(offset) {
                 <el-input v-model="confirmDialog.eta" maxlength="60" placeholder="如：今天下午 16:00 前" />
               </el-form-item>
               <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: -6px;">
-                <el-button v-for="preset in etaPresets" :key="preset" size="small" @click="confirmDialog.eta = preset">{{ preset }}</el-button>
+                <el-button v-for="preset in etaPresets" :key="preset" size="small" @click="applyEtaPreset(preset)">{{ preset }}</el-button>
               </div>
             </el-form>
             <template #footer>

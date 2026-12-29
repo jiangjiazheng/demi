@@ -6,6 +6,7 @@ import { formatTime } from '../../../utils/util';
 import { OrderStatus, LogisticsIconMap } from '../config';
 import { fetchOrderDetail } from '../../../services/order/orderDetail';
 import { groupOrderGoodsByStore } from '../store-groups';
+import { formatEtaDisplay } from '../eta';
 import Toast from 'tdesign-miniprogram/toast/index';
 import { getAddressPromise } from '../../../services/address/list';
 
@@ -131,6 +132,7 @@ Page({
         createTime: order.createTime,
         receiverAddress: this.composeAddress(order),
         groupInfoVo: order.groupInfoVo,
+        estimatedDeliveryTimeDisplay: formatEtaDisplay(order.estimatedDeliveryTime),
       };
       this.setData({
         order,

@@ -328,6 +328,7 @@ test('offline orders follow streamlined 2-click flow: confirm with ETA -> 送货
   };
   const db = makeDb(store);
 
+  const { normalizeEtaInput } = require('../../cloudfunctions/wholesale_admin/eta');
   const confirmed = await handleRequest(db, 'admin-1', {
     action: 'orders.confirm',
     orderNo: '900000000000000001',
@@ -336,7 +337,7 @@ test('offline orders follow streamlined 2-click flow: confirm with ETA -> 送货
   assert.equal(confirmed.code, 'OK');
   assert.equal(store.wholesale_orders.o1.orderStatus, 40);
   assert.equal(store.wholesale_orders.o1.orderStatusName, '送货中');
-  assert.equal(store.wholesale_orders.o1.estimatedDeliveryTime, '今天下午');
+  assert.equal(store.wholesale_orders.o1.estimatedDeliveryTime, normalizeEtaInput('今天下午'));
 
   const etaUpdated = await handleRequest(db, 'admin-1', {
     action: 'orders.updateEta',
@@ -344,7 +345,7 @@ test('offline orders follow streamlined 2-click flow: confirm with ETA -> 送货
     estimatedDeliveryTime: '今天晚上 19:00 前',
   });
   assert.equal(etaUpdated.code, 'OK');
-  assert.equal(store.wholesale_orders.o1.estimatedDeliveryTime, '今天晚上 19:00 前');
+  assert.equal(store.wholesale_orders.o1.estimatedDeliveryTime, normalizeEtaInput('今天晚上 19:00 前'));
 
   const completed = await handleRequest(db, 'admin-1', {
     action: 'orders.complete',

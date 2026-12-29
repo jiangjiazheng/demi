@@ -176,21 +176,17 @@ Page({
   },
 
   onShareAppMessage() {
-    const firstImg = Array.isArray(this.data.imgSrcs) ? this.data.imgSrcs[0] : '';
-    const imageUrl = typeof firstImg === 'string' ? firstImg : (firstImg?.img || firstImg?.url || '');
     return {
-      title: '德米优供 · 日用百货批发直供',
+      title: '德米优供 · 日用洗涤用品批发直供',
       path: '/pages/home/home',
-      ...(imageUrl ? { imageUrl } : {}),
+      imageUrl: 'https://demi-photo.tos-cn-guangzhou.volces.com/goods/ui/share-cover-5x4.jpg',
     };
   },
 
   onShareTimeline() {
-    const firstImg = Array.isArray(this.data.imgSrcs) ? this.data.imgSrcs[0] : '';
-    const imageUrl = typeof firstImg === 'string' ? firstImg : (firstImg?.img || firstImg?.url || '');
     return {
-      title: '德米优供 · 日用百货批发直供',
-      ...(imageUrl ? { imageUrl } : {}),
+      title: '德米优供 · 日用洗涤用品批发直供',
+      imageUrl: 'https://demi-photo.tos-cn-guangzhou.volces.com/goods/ui/share-cover-5x4.jpg',
     };
   },
 });
