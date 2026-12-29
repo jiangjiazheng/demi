@@ -6,7 +6,7 @@ import { commitPay, wechatPayOrder } from './pay';
 import { getAddressPromise } from '../../../services/address/list';
 
 const isCloudCheckout = !config.useMock && dataSource.mode === 'cloud';
-const stripeImg = `https://tdesign.gtimg.com/miniprogram/template/retail/order/stripe.png`;
+const stripeImg = `https://demi-photo.tos-cn-guangzhou.volces.com/goods/ui/stripe.png`;
 
 Page({
   data: {

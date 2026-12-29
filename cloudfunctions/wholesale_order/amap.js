@@ -1,7 +1,7 @@
 const DEFAULT_ORIGIN_ADDRESS = '广州市花都区雅瑶综合市场 A10栋13档';
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 500;
-const REQUEST_TIMEOUT_MS = 3500;
+const REQUEST_TIMEOUT_MS = 2000;
 const COARSE_LEVELS = new Set(['国家', '省']);
 
 const geocodeCache = new Map();

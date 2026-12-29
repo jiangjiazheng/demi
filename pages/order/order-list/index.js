@@ -22,7 +22,7 @@ Page({
     orderList: [],
     listLoading: 0,
     pullDownRefreshing: false,
-    emptyImg: 'https://tdesign.gtimg.com/miniprogram/template/retail/order/empty-order-list.png',
+    emptyImg: 'https://demi-photo.tos-cn-guangzhou.volces.com/goods/ui/empty-order-list.png',
     backRefresh: false,
     status: -1,
   },

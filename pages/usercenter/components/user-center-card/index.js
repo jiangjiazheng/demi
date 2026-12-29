@@ -23,7 +23,7 @@ Component({
     },
   },
   data: {
-    defaultAvatarUrl: 'https://tdesign.gtimg.com/miniprogram/template/retail/usercenter/icon-user-center-avatar@2x.png',
+    defaultAvatarUrl: 'https://demi-photo.tos-cn-guangzhou.volces.com/goods/ui/icon-user-center-avatar%402x.png',
     AuthStepType,
   },
   methods: {

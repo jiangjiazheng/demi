@@ -34,4 +34,17 @@ Page({
   onLoad() {
     this.init();
   },
+
+  onShareAppMessage() {
+    return {
+      title: '德米优供 · 全品类批发选品',
+      path: '/pages/category/index',
+    };
+  },
+
+  onShareTimeline() {
+    return {
+      title: '德米优供 · 全品类批发选品',
+    };
+  },
 });

@@ -550,6 +550,16 @@ Page({
     return customInfo;
   },
 
+  onShareTimeline() {
+    const title = this.data.details?.title || '德米优供';
+    const imageUrl = this.data.details?.primaryImage || '';
+    return {
+      title,
+      query: `spuId=${this.data.spuId || ''}`,
+      ...(imageUrl ? { imageUrl } : {}),
+    };
+  },
+
   /** 获取评价统计 */
   async getCommentsStatistics(spuId) {
     try {

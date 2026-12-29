@@ -791,7 +791,7 @@ export function createCloudDatabaseRequest(db, requestOrder) {
         if (freeAmt > 0) hints.push(`再买¥${formatYuan(freeAmt - totalAmount)}`);
         if (freeQty > 0) {
           const needText = formatFreightUnits(freeQtyHundredths - eligibleHundredths);
-          hints.push(spuSet ? `指定商品满${needText}件` : `满${needText}件`);
+          hints.push(spuSet ? `再选${needText}件指定商品` : `再买${needText}件`);
         }
         const prefix = hasDriving
           ? `${distDesc}，`

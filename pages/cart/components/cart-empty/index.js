@@ -2,7 +2,7 @@ Component({
   properties: {
     imgUrl: {
       type: String,
-      value: 'https://tdesign.gtimg.com/miniprogram/template/retail/template/empty-cart.png',
+      value: 'https://demi-photo.tos-cn-guangzhou.volces.com/goods/ui/empty-cart.png',
     },
     tip: {
       type: String,

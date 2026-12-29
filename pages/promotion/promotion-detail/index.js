@@ -12,7 +12,26 @@ Page({
 
   onLoad(query) {
     const promotionID = parseInt(query.promotion_id);
+    this.promotionId = Number.isFinite(promotionID) ? promotionID : 0;
     this.getGoodsList(promotionID);
+  },
+
+  onShareAppMessage() {
+    const id = this.promotionId ?? 0;
+    return {
+      title: id === 0 ? '德米优供 · 全部商品' : '德米优供 · 精选专场',
+      path: `/pages/promotion/promotion-detail/index?promotion_id=${id}`,
+      ...(this.data.banner ? { imageUrl: this.data.banner } : {}),
+    };
+  },
+
+  onShareTimeline() {
+    const id = this.promotionId ?? 0;
+    return {
+      title: id === 0 ? '德米优供 · 全部商品' : '德米优供 · 精选专场',
+      query: `promotion_id=${id}`,
+      ...(this.data.banner ? { imageUrl: this.data.banner } : {}),
+    };
   },
 
   getGoodsList(promotionID) {
