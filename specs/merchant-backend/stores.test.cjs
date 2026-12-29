@@ -16,11 +16,18 @@ function createMockDb(initial = {}) {
 
   function matchesFilter(doc, filter) {
     if (!filter) return true;
+    if (filter.and) return filter.and.every((clause) => matchesFilter(doc, clause));
     if (filter.or) return filter.or.some((clause) => matchesFilter(doc, clause));
     if (filter.uid !== undefined) return doc.uid === filter.uid;
     if (filter._id !== undefined) return doc._id === filter._id;
     if (filter.key !== undefined) return doc.key === filter.key;
     if (filter.storeId !== undefined) return doc.storeId === filter.storeId;
+    if (filter.archivedByMerchant !== undefined) {
+      if (filter.archivedByMerchant && typeof filter.archivedByMerchant === 'object' && 'exists' in filter.archivedByMerchant) {
+        return (doc.archivedByMerchant !== undefined) === filter.archivedByMerchant.exists;
+      }
+      return doc.archivedByMerchant === filter.archivedByMerchant;
+    }
     return true;
   }
 
@@ -71,7 +78,9 @@ function createMockDb(initial = {}) {
 
   const db = {
     command: {
+      and: (clauses) => ({ and: clauses }),
       or: (clauses) => ({ or: clauses }),
+      exists: (exists) => ({ exists }),
       set: (value) => ({ $set: value }),
     },
     collection: makeCollection,
@@ -162,4 +171,24 @@ test('stores CRUD enforces default store protection, uniqueness, and goods refer
 
   // Non-admins are rejected
   assert.equal((await handleRequest(db, 'non-admin', { action: 'stores.list' })).code, 'FORBIDDEN');
+});
+
+test('stores.delete checks unarchived goods in DB even with 55 archived products', async () => {
+  const goods = {};
+  for (let i = 0; i < 55; i++) {
+    goods[`arch_${i}`] = { storeId: 'store_x', archivedByMerchant: true };
+  }
+  goods.active_1 = { storeId: 'store_x', archivedByMerchant: false };
+  const { db } = createMockDb({
+    wholesale_settings: {
+      stores: { _id: 'stores', key: 'stores', value: { stores: [
+        { id: '1', name: '德米', enabled: true, isDefault: true },
+        { id: 'store_x', name: '测试店', enabled: true, isDefault: false },
+      ] } },
+    },
+    wholesale_goods: goods,
+  });
+  const blocked = await handleRequest(db, 'admin1', { action: 'stores.delete', id: 'store_x' });
+  assert.equal(blocked.code, 'INVALID_REQUEST');
+  assert.match(blocked.message, /仍有未归档商品/);
 });

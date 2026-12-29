@@ -1,4 +1,4 @@
-import { request } from '../_utils/request';
+import { request, requestSilent } from '../_utils/request';
 import { config } from '../../config/index';
 
 /** 获取购物车mock数据 */
@@ -10,7 +10,7 @@ function mockFetchCartGroupData(params) {
 }
 
 /** 获取购物车数据 */
-export function fetchCartGroupData(params) {
+export function fetchCartGroupData(params, options = {}) {
   if (config.useMock) {
     return mockFetchCartGroupData(params).then((response) => ({
       ...response,
@@ -18,7 +18,7 @@ export function fetchCartGroupData(params) {
     }));
   }
 
-  return request('fetchCartGroupData', params);
+  return options?.silent ? requestSilent('fetchCartGroupData', params) : request('fetchCartGroupData', params);
 }
 
 const mockCartKey = 'wholesale.mock.cart';
@@ -49,10 +49,11 @@ export function cartCount(data) {
   return cartItems(data).reduce((sum, row) => sum + Math.max(0, Number(row.quantity) || 0), 0);
 }
 
-export async function updateCart(operation, params = {}) {
+export async function updateCart(operation, params = {}, options = {}) {
   if (!config.useMock) {
     const { spuId, skuId, quantity, storeId, isSelected, items, oldSkuId, newSkuId } = params;
-    return request(operation, { spuId, skuId, quantity, storeId, isSelected, items, oldSkuId, newSkuId });
+    const call = options?.silent ? requestSilent : request;
+    return call(operation, { spuId, skuId, quantity, storeId, isSelected, items, oldSkuId, newSkuId });
   }
 
   const { genCartGroupData } = require('../../model/cart');

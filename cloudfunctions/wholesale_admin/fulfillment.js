@@ -314,6 +314,7 @@ async function fulfill(db, transaction, doc, row, event, uid) {
     const canComplete = status === 40 || (status === 10 && Boolean(row.merchantConfirmedAt)) || returnedWithBalance;
     if (!canComplete) return invalid('请先确认接单后再确认收款交货');
     if (row.refundDueAmount > 0) return invalid('请先处理待退款金额');
+    if (pending) return invalid('请先处理客户的取消申请');
     if (row.returnRequest?.status === 'pending') return invalid('请先处理客户退货申请');
     const dueAmount = Number(row.paymentAmount ?? row.totalAmount ?? 0);
     if (!Number.isSafeInteger(dueAmount) || dueAmount < 0) return invalid('订单金额异常，无法完成');

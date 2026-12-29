@@ -135,6 +135,9 @@ async function adjustCustomerPoints(db, { customerKey: targetKey, delta, note = 
     const ledgerRef = transaction.collection(ledgerCollection).doc(ledgerDocId(`${targetKey}:${requestId}`, 'admin_adjust'));
     const existing = await readOptionalDocument(ledgerRef);
     if (existing) {
+      if (existing.delta !== delta || existing.note !== note.trim()) {
+        return { code: 'INVALID_REQUEST', message: '操作编号已用于其他积分调整，请勿重复使用' };
+      }
       return { code: 'OK', data: { balance: existing.balanceAfter, delta: existing.delta } };
     }
     const accountRef = transaction.collection(pointsCollection).doc(targetKey);

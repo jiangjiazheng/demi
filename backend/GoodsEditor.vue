@@ -67,13 +67,13 @@ async function uploadToField(field, event, multiple = false) {
   uploadingField.value = field;
   try {
     for (const file of files) {
+      if (multiple && lines(value[field]).length >= 40) throw new Error('每组最多 40 张图片');
       const url = await uploadProductImage(props.call, file);
       if (!multiple) {
         value[field] = url;
         break;
       }
       const existing = lines(value[field]);
-      if (existing.length >= 40) throw new Error('每组最多 40 张图片');
       value[field] = [...existing, url].join('\n');
     }
     showSuccess('图片上传成功');

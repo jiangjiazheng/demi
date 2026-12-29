@@ -21,11 +21,11 @@ export function skuTierProgress(tiers, skuId, quantity) {
   const ascending = [...tiers].sort((left, right) => left.minimum - right.minimum);
   const nextTier = ascending.find((tier) => {
     if (tier.minimum <= count) return false;
-    const price = tier.prices.find(({ id }) => id === String(skuId))?.price;
+    const price = tier.prices.find(({ id }) => String(id) === String(skuId))?.price;
     return Number.isSafeInteger(price) && price < currentPrice;
   });
   if (nextTier) {
-    const nextPrice = nextTier.prices.find(({ id }) => id === String(skuId)).price;
+    const nextPrice = nextTier.prices.find(({ id }) => String(id) === String(skuId)).price;
     return {
       status: 'next',
       currentQuantity: count,
@@ -43,4 +43,24 @@ export function skuTierProgress(tiers, skuId, quantity) {
     };
   }
   return null;
+}
+
+function formatYuan(cents) {
+  const num = Number(cents);
+  if (!Number.isFinite(num)) return '0';
+  return (num / 100).toFixed(2).replace(/\.?0+$/, '');
+}
+
+export function formatTierHintText(hint) {
+  if (!hint) return '';
+  if (hint.status === 'next') {
+    if (hint.currentQuantity > 0) {
+      return `已选${hint.currentQuantity}件，再买${hint.needMore}件享¥${formatYuan(hint.nextPrice)}/件（省¥${formatYuan(hint.savePerUnit)}）`;
+    }
+    return `满${hint.nextMinimum}件享¥${formatYuan(hint.nextPrice)}/件`;
+  }
+  if (hint.status === 'max') {
+    return `已享批发价（每件省¥${formatYuan(hint.savePerUnit)}）`;
+  }
+  return '';
 }

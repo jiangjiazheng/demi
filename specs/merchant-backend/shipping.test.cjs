@@ -852,3 +852,34 @@ test('settings.save preserves existing pickupAddress and extra shipping fields, 
   assert.match(panelSource, /const pickupAddress = String\(draft\.pickupAddress \|\| ''\)\.trim\(\)/);
   assert.match(panelSource, /pickupAddress,/);
 });
+
+test('drive mode with zero freeDriveMinutes and zero freeDistanceKm does not mark all addresses out of region', () => {
+  const cfg = {
+    mode: 'rule',
+    baseFee: 1500,
+    freeAmountThreshold: 15000,
+    freeQtyThreshold: 0,
+    freeQtySpuIds: [],
+    distanceEnabled: true,
+    amapMode: 'drive',
+    freeDriveMinutes: 0,
+    freeDistanceKm: 0,
+    maxDistanceKm: 50,
+    outOfRegionPolicy: 'block',
+  };
+  const res = calculateShipping(cfg, [{ spuId: 'paper-1', quantity: 1 }], 2000, null, {
+    driving: { distanceKm: 12, durationMinutes: 25 },
+  });
+  assert.equal(res.blocked, false);
+  assert.equal(res.freightFee, 1500);
+});
+
+test('checkout preview matches server freeQtySpuIds document _id and amapMode/empty-string coercion', () => {
+  const { readFileSync } = require('node:fs');
+  const { resolve } = require('node:path');
+  const src = readFileSync(resolve(__dirname, '../../services/_utils/cloud-database.js'), 'utf8');
+  assert.match(src, /goodsDocumentId:\s*String\(goods\._id \|\| ''\)/);
+  assert.match(src, /item\.goodsDocumentId && spuSet\.has\(item\.goodsDocumentId\)/);
+  assert.match(src, /shippingRaw\?\.freeDriveMinutes !== ''/);
+  assert.match(src, /effectiveOutOfRegion = effectiveHasRegionRule && !isNearByDrive/);
+});

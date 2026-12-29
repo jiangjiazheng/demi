@@ -1,5 +1,5 @@
 // Shared implementation mirrored into both independently deployed functions.
-const first = result => Array.isArray(result.data) ? result.data[0] : result.data;
+const { readOptionalDocument } = require('./pricing-rules');
 
 function groupOrderItems(items) {
   const products = new Map();
@@ -33,7 +33,7 @@ async function releaseOrConsume(db, transaction, items, release) {
   const updates = [];
   for (const [id, skus] of [...products.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const ref = transaction.collection('wholesale_goods').doc(id);
-    const product = first(await ref.get());
+    const product = await readOptionalDocument(ref);
     if (!Array.isArray(product?.skuList)) return false;
     const skuList = structuredClone(product.skuList);
     for (const [id, quantity] of skus) {
@@ -62,7 +62,7 @@ async function restockOrderItems(db, transaction, items) {
   const updates = [];
   for (const [id, skus] of [...products.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const ref = transaction.collection('wholesale_goods').doc(id);
-    const product = first(await ref.get());
+    const product = await readOptionalDocument(ref);
     if (!Array.isArray(product?.skuList)) return false;
     const skuList = structuredClone(product.skuList);
     for (const [skuId, quantity] of skus) {

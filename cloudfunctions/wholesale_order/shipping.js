@@ -188,7 +188,7 @@ function calculateShipping(rawConfig, items, goodsAmount, address = null, drivin
       ? (driving.durationMinutes <= config.freeDriveMinutes || driving.distanceKm <= config.freeDistanceKm)
       : (hasMinutes ? driving.durationMinutes <= config.freeDriveMinutes : (hasKm ? driving.distanceKm <= config.freeDistanceKm : false));
     hasRegionRule = hasMinutes || hasKm;
-    isOutOfRegion = !isNearByDrive;
+    isOutOfRegion = hasRegionRule && !isNearByDrive;
   } else {
     hasRegionRule = config.deliveryRegions.length > 0 || config.excludedRegions.length > 0;
     const isExcluded = config.excludedRegions.length > 0 && Boolean(regionCheckAddr) && matchesRegionList(config.excludedRegions, regionCheckAddr);
@@ -234,7 +234,7 @@ function calculateShipping(rawConfig, items, goodsAmount, address = null, drivin
   if (config.baseFee <= 0) {
     return { freightFee: 0, label: '免运费', hint: hasDriving ? distDesc : '', isPromoFree: false, blocked: false };
   }
-  if (hasDriving && !isOutOfRegion) {
+  if (hasDriving && hasRegionRule && !isOutOfRegion) {
     return {
       freightFee: 0,
       label: config.promoLabel || DEFAULT_SHIPPING.promoLabel,

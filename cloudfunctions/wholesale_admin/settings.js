@@ -326,11 +326,14 @@ async function saveSettings(db, { key, value, revision }) {
             : [tabKey, str];
         }))];
         const { data: linked } = await transaction.collection('wholesale_goods')
-          .where({ homeTabKey: db.command.in(variants) })
-          .field({ _id: true, archivedByMerchant: true })
-          .limit(50)
+          .where(db.command.and([
+            { homeTabKey: db.command.in(variants) },
+            db.command.or([{ archivedByMerchant: db.command.exists(false) }, { archivedByMerchant: false }]),
+          ]))
+          .field({ _id: true })
+          .limit(1)
           .get();
-        if ((linked || []).some((goods) => !goods.archivedByMerchant)) {
+        if (linked?.length) {
           return invalid('所删首页栏目下仍有商品，请先调整商品所属栏目后再移除');
         }
       }

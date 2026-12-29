@@ -91,18 +91,27 @@ Page({
     if (options.userAddressReq) {
       userAddressReq = options.userAddressReq;
     }
-    if (options.type === 'cart') {
-      // 从购物车跳转过来时，获取传入的商品列表数据
-      const goodsRequestListJson = wx.getStorageSync('order.goodsRequestList');
-      goodsRequestList = JSON.parse(goodsRequestListJson);
-    } else if (isCloudCheckout && Array.isArray(options.goodsRequestList)) {
-      goodsRequestList = options.goodsRequestList;
-    } else if (typeof options.goodsRequestList === 'string') {
-      try {
-        goodsRequestList = JSON.parse(options.goodsRequestList);
-      } catch (_) {
-        goodsRequestList = JSON.parse(decodeURIComponent(options.goodsRequestList));
+    try {
+      if (options.type === 'cart') {
+        // 从购物车跳转过来时，获取传入的商品列表数据
+        const goodsRequestListJson = wx.getStorageSync('order.goodsRequestList');
+        goodsRequestList = JSON.parse(goodsRequestListJson);
+      } else if (isCloudCheckout && Array.isArray(options.goodsRequestList)) {
+        goodsRequestList = options.goodsRequestList;
+      } else if (typeof options.goodsRequestList === 'string') {
+        try {
+          goodsRequestList = JSON.parse(options.goodsRequestList);
+        } catch (_) {
+          goodsRequestList = JSON.parse(decodeURIComponent(options.goodsRequestList));
+        }
       }
+    } catch (_) {
+      goodsRequestList = [];
+    }
+    if (!Array.isArray(goodsRequestList) || !goodsRequestList.length) {
+      this.setData({ loading: false });
+      this.handleError(new Error('结算商品信息无效，请返回重试'));
+      return Promise.resolve();
     }
     //获取结算页请求数据列表
     const storeMap = {};
@@ -129,7 +138,8 @@ Page({
       this.settleRefresh = refresh;
       this.settleReady = false;
       this.userAddressReq = userAddressReq;
-      this.setData({ loading: true, quoteStatus: this.data.quoteStatus ? 'refreshing' : '' });
+      const isPriceRefresh = this.data.quoteStatus === 'refreshing' || this.data.quoteStatus === 'failed';
+      this.setData({ loading: true, quoteStatus: isPriceRefresh ? 'refreshing' : '' });
     }
     return fetchSettleDetail(params).then(
       (res) => {
@@ -355,6 +365,10 @@ Page({
   onNoteConfirm() {
     // 备注信息 确认按钮
     const { storeInfoList, storeNoteIndex } = this.data;
+    if (!storeInfoList[storeNoteIndex]) {
+      this.setData({ dialogShow: false });
+      return;
+    }
     this.tempNoteInfo[storeNoteIndex] = this.noteInfo[storeNoteIndex];
     storeInfoList[storeNoteIndex].remark = this.noteInfo[storeNoteIndex];
 

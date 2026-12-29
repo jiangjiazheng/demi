@@ -216,3 +216,14 @@ test('cart page manage mode isolates manage selection from checkout selection an
   page.goCollect({ detail: {} });
   assert.equal(navigated.length, 0);
 });
+
+test('skuTierProgress coerces numeric tier ids when comparing against string skuId', async () => {
+  const { skuTierProgress } = await loadPricing();
+  const tiers = [
+    { minimum: 5, prices: [{ id: 101, price: 800 }] },
+    { minimum: 1, prices: [{ id: 101, price: 1000 }] },
+  ];
+  assert.deepEqual(skuTierProgress(tiers, '101', 2), {
+    status: 'next', currentQuantity: 2, nextMinimum: 5, needMore: 3, nextPrice: 800, savePerUnit: 200,
+  });
+});

@@ -54,9 +54,17 @@ Page({
 
   init() {
     this.setData({ pageLoading: true });
-    this.getService().then(() => {
-      this.setData({ pageLoading: false });
-    });
+    this.getService()
+      .catch((err) => {
+        Toast({
+          context: this,
+          selector: '#t-toast',
+          message: err?.message || '加载售后详情失败',
+        });
+      })
+      .finally(() => {
+        this.setData({ pageLoading: false });
+      });
   },
 
   getService() {
@@ -170,8 +178,9 @@ Page({
 
   onGoodsCardTap(e) {
     const { index } = e.currentTarget.dataset;
-    const goods = this.data.serviceRaw.rightsItem[index];
-    wx.navigateTo({ url: `/pages/goods/details/index?skuId=${goods.skuId}` });
+    const goods = this.data.serviceRaw?.rightsItem?.[index];
+    if (!goods?.spuId) return;
+    wx.navigateTo({ url: `/pages/goods/details/index?spuId=${encodeURIComponent(goods.spuId)}` });
   },
 
   onServiceNoCopy() {

@@ -16,6 +16,20 @@ function createSettingsDb(homeValue, goodsMap = {}) {
     wholesale_goods: structuredClone(goodsMap),
   };
 
+  function matchesFilter(doc, filter) {
+    if (filter.and) return filter.and.every((clause) => matchesFilter(doc, clause));
+    if (filter.or) return filter.or.some((clause) => matchesFilter(doc, clause));
+    if (filter.uid !== undefined) return doc.uid === filter.uid;
+    if (filter.homeTabKey?.inValues) return filter.homeTabKey.inValues.includes(doc.homeTabKey);
+    if (filter.archivedByMerchant !== undefined) {
+      if (filter.archivedByMerchant && typeof filter.archivedByMerchant === 'object' && 'exists' in filter.archivedByMerchant) {
+        return (doc.archivedByMerchant !== undefined) === filter.archivedByMerchant.exists;
+      }
+      return doc.archivedByMerchant === filter.archivedByMerchant;
+    }
+    return true;
+  }
+
   function makeCollection(name) {
     store[name] ??= {};
     return {
@@ -38,11 +52,7 @@ function createSettingsDb(homeValue, goodsMap = {}) {
               async get() {
                 const rows = Object.values(store[name])
                   .map((doc) => structuredClone(doc))
-                  .filter((doc) => {
-                    if (filter.uid !== undefined) return doc.uid === filter.uid;
-                    if (filter.homeTabKey?.inValues) return filter.homeTabKey.inValues.includes(doc.homeTabKey);
-                    return true;
-                  })
+                  .filter((doc) => matchesFilter(doc, filter))
                   .slice(0, n);
                 return { data: rows };
               },
@@ -58,7 +68,9 @@ function createSettingsDb(homeValue, goodsMap = {}) {
 
   const db = {
     command: {
+      and: (clauses) => ({ and: clauses }),
       or: (clauses) => ({ or: clauses }),
+      exists: (exists) => ({ exists }),
       in: (inValues) => ({ inValues }),
       set: (value) => ({ $set: value }),
     },
@@ -201,6 +213,32 @@ test('settings.save rejects deleting a home tab that still has non-archived good
     {
       g1: { _id: 'g1', homeTabKey: 2, archivedByMerchant: false },
     },
+  );
+  const initial = await handleRequest(db, 'admin1', { action: 'settings.get', key: 'home' });
+  const blocked = await handleRequest(db, 'admin1', {
+    action: 'settings.save',
+    key: 'home',
+    revision: initial.data.revision,
+    value: { swiper: [], tabList: [{ key: 0, text: '全部' }], defaultTabKey: 0 },
+  });
+  assert.equal(blocked.code, 'INVALID_REQUEST');
+  assert.match(blocked.message, /仍有商品/);
+});
+
+test('settings.save still blocks deleting a home tab with 55 archived goods plus 1 active good', async () => {
+  const goods = {};
+  for (let i = 0; i < 55; i++) {
+    goods[`arch_${i}`] = { _id: `arch_${i}`, homeTabKey: 2, archivedByMerchant: true };
+  }
+  goods.active_1 = { _id: 'active_1', homeTabKey: 2, archivedByMerchant: false };
+  const { db } = createSettingsDb(
+    {
+      swiper: [],
+      activityImg: '',
+      defaultTabKey: 0,
+      tabList: [{ key: 0, text: '全部' }, { key: 2, text: '纸巾' }],
+    },
+    goods,
   );
   const initial = await handleRequest(db, 'admin1', { action: 'settings.get', key: 'home' });
   const blocked = await handleRequest(db, 'admin1', {

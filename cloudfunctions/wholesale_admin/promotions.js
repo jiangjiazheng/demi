@@ -1,3 +1,4 @@
+const { readOptionalDocument } = require('./pricing-rules');
 const collection = 'wholesale_promotions';
 const goodsCollection = 'wholesale_goods';
 const ok = (data) => ({ code: 'OK', data });
@@ -113,8 +114,7 @@ async function savePromotion(db, { id, spuIds }) {
     orderedGoods.push(match);
   }
 
-  const docRes = await db.collection(collection).doc(promoId).get();
-  const existing = Array.isArray(docRes.data) ? docRes.data[0] : docRes.data;
+  const existing = await readOptionalDocument(db.collection(collection).doc(promoId));
   if (!existing) return { code: 'NOT_FOUND', message: '专场不存在，请刷新重试' };
 
   const nextList = orderedGoods.map(toPromoCard);

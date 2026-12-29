@@ -110,7 +110,7 @@ function presignTosPut({
 
 function createGoodsImageUpload(event, env = process.env, now = new Date()) {
   const contentType = typeof event?.contentType === 'string' ? event.contentType.trim().toLowerCase() : '';
-  const ext = ALLOWED_CONTENT_TYPES[contentType];
+  const ext = Object.hasOwn(ALLOWED_CONTENT_TYPES, contentType) ? ALLOWED_CONTENT_TYPES[contentType] : '';
   if (!ext) return invalid('仅支持 JPG、PNG、WebP 或 GIF 格式图片');
 
   const size = event?.size;

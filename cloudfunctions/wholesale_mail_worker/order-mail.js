@@ -90,6 +90,7 @@ function sendSmtpMail({ host, port, user, pass, to, subject, text }, timeoutMs =
 
     socket.setEncoding('utf8');
     socket.on('error', finish);
+    socket.on('close', () => finish(new Error('SMTP connection closed')));
     socket.on('data', (chunk) => {
       buffer += chunk;
       const lines = buffer.split(/\r?\n/);
@@ -106,7 +107,10 @@ function sendSmtpMail({ host, port, user, pass, to, subject, text }, timeoutMs =
           const next = commands[step];
           step += 1;
           send(next);
-
+          if (step === commands.length && next === 'QUIT') {
+            finish(null);
+            return;
+          }
         }
       }
     });

@@ -102,3 +102,28 @@ test('successful retry finishes after single 2s backoff and expired last attempt
   assert.equal(row.status, 'failed');
   assert.deepEqual(delays, [2000]);
 });
+
+test('single-row claim conflict does not abort other rows in the same batch', async () => {
+  const { db, rows } = database();
+  await queueMail(db, 'order', { orderNo: 'ORD-1', orderItemVOs: [] });
+  await queueMail(db, 'order', { orderNo: 'ORD-2', orderItemVOs: [] });
+  const ids = Object.keys(rows);
+  rows[ids[0]].nextAttemptAt = 100;
+  rows[ids[1]].nextAttemptAt = 100;
+  const originalRunTx = db.runTransaction;
+  let conflictThrown = false;
+  db.runTransaction = async (fn) => {
+    if (!conflictThrown) {
+      conflictThrown = true;
+      throw new Error('PGDoc transaction conflict');
+    }
+    return originalRunTx(fn);
+  };
+  const sentOrders = [];
+  await worker.processPending(db, {}, async (payload) => {
+    sentOrders.push(payload.subject);
+  }, 200, { clock: () => 200, sleep: async () => {} });
+  assert.equal(sentOrders.length, 1);
+  assert.equal(rows[ids[1]].status, 'sent');
+  assert.equal(rows[ids[0]].status, 'pending');
+});

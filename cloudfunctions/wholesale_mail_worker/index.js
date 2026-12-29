@@ -70,22 +70,26 @@ async function processPending(db, config, send = sendSmtpMail, now, options = {}
   // Each invocation handles the current batch, including previously interrupted jobs.
   for (let offset = 0; offset < data.length; offset += 4) {
     await Promise.all(data.slice(offset, offset + 4).map(async row => {
-      for (let attempt = 0; attempt < maxAttempts; attempt++) {
-        const job = await claim(db, row._id, clock());
-        if (!job) return;
-        let sent = false;
-        try {
-          await send({ ...config, ...mailContent(job) });
-          sent = true;
-        } catch {
-          console.warn('Order notification send failed', job.attempts);
+      try {
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
+          const job = await claim(db, row._id, clock());
+          if (!job) return;
+          let sent = false;
+          try {
+            await send({ ...config, ...mailContent(job) });
+            sent = true;
+          } catch {
+            console.warn('Order notification send failed', job.attempts);
+          }
+          const retryDelayMs = sent || job.attempts >= maxAttempts
+            ? 0
+            : (retryDelaysMs[job.attempts - 1] ?? retryDelaysMs[retryDelaysMs.length - 1]);
+          const status = await finish(db, row._id, job, sent, clock(), retryDelayMs);
+          if (status !== 'pending') return;
+          await sleep(retryDelayMs);
         }
-        const retryDelayMs = sent || job.attempts >= maxAttempts
-          ? 0
-          : (retryDelaysMs[job.attempts - 1] ?? retryDelaysMs[retryDelaysMs.length - 1]);
-        const status = await finish(db, row._id, job, sent, clock(), retryDelayMs);
-        if (status !== 'pending') return;
-        await sleep(retryDelayMs);
+      } catch (error) {
+        console.warn('Mail outbox row failed', row._id, error?.message || error);
       }
     }));
   }

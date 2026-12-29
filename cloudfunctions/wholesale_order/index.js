@@ -158,13 +158,12 @@ async function confirmReceivedOrder(db, openid, payload) {
 async function readUserPoints(db, openid) {
   const key = customerKey(openid);
   const [account, ledgerSnap] = await Promise.all([
-    readOptionalDocument(db.collection(pointsCollection).doc(key)).catch(() => null),
+    readOptionalDocument(db.collection(pointsCollection).doc(key)),
     db.collection(ledgerCollection)
       .where({ customerKey: key })
       .orderBy('createdAt', 'desc')
       .limit(50)
-      .get()
-      .catch(() => ({ data: [] })),
+      .get(),
   ]);
   const records = (ledgerSnap?.data || [])
     .map(({ _openid, ...item }) => item)

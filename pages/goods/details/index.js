@@ -597,7 +597,7 @@ Page({
       this.getDetail(this.data.spuId);
     }
     this.detailShown = true;
-    fetchCartGroupData({ previewPrices: false }).then(({ data }) => {
+    fetchCartGroupData({ previewPrices: false }, { silent: true }).then(({ data }) => {
       this.setData({ cartNum: cartCount(data) });
     }).catch(() => {});
   },

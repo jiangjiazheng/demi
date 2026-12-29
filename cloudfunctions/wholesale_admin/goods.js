@@ -132,7 +132,7 @@ function editable(row, pricingRows) {
 async function detailGoods(db, { id }) {
   if (!validId(id)) return invalid('商品编号无效');
   const [row, choices, stores] = await Promise.all([
-    db.collection(collection).doc(id).get().then(first),
+    readOptionalDocument(db.collection(collection).doc(id)),
     options(db),
     listStores(db),
   ]);
@@ -280,7 +280,7 @@ async function saveGoods(db, { id, value, revision }) {
   const [homeTabs, stores] = await Promise.all([homeTabOptions(db), listStores(db)]);
   return runCatalogTransaction(db, async (transaction) => {
     const doc = transaction.collection(collection).doc(id);
-    const row = first(await doc.get());
+    const row = await readOptionalDocument(doc);
     if (!row || row.archivedByMerchant) return { code: 'NOT_FOUND', message: '商品不存在，请刷新列表' };
     const previous = editable(row, await readPricingRows(transaction, row, id));
     if (token(previous) !== revision) return { code: 'CONFLICT', message: '商品已被修改，请重新打开详情' };
@@ -397,9 +397,13 @@ async function saveGoods(db, { id, value, revision }) {
         const hasRetailBase = baseRows.some((r) => r.role === 'retail' && r.minimum === 1);
         const addedEntries = appended.addedSkus.map((sku) => ({ id: sku.skuId, price: sku.price }));
         if (hasRetailBase) {
+          let pushedRetailBase = false;
           for (const entryRow of baseRows) {
             if (entryRow.role === 'retail' && entryRow.minimum === 1) {
-              entryRow.prices.push(...addedEntries);
+              if (nextTierMode !== 'per_sku' || !pushedRetailBase) {
+                entryRow.prices.push(...addedEntries);
+                pushedRetailBase = true;
+              }
             } else if (nextTierMode !== 'per_sku') {
               entryRow.prices.push(...addedEntries);
             }
@@ -484,7 +488,7 @@ async function archiveGoods(db, { id, action }) {
   if (!validId(id)) return invalid('商品编号无效');
   return db.runTransaction(async (transaction) => {
     const doc = transaction.collection(collection).doc(id);
-    const row = first(await doc.get());
+    const row = await readOptionalDocument(doc);
     if (!row) return invalid('商品不存在');
     const archivedByMerchant = action === 'goods.remove';
     if (Boolean(row.archivedByMerchant) !== archivedByMerchant) {

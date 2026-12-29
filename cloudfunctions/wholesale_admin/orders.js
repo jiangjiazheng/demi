@@ -155,7 +155,15 @@ async function handleRequest(db, uid, event) {
     return success(data);
   }
   if (event?.action === 'customers.directory.list') return listCustomerDirectory(db, event);
-  if (event?.action === 'customers.points.adjust') return adjustCustomerPoints(db, { ...event, operatorUid: uid });
+  if (event?.action === 'customers.points.adjust') {
+    return adjustCustomerPoints(db, {
+      customerKey: event.customerKey,
+      delta: event.delta,
+      note: event.note,
+      requestId: event.requestId,
+      operatorUid: uid,
+    });
+  }
   if (event?.action === 'customers.pricing.list') return listCustomerPricing(db, event);
   if (['customers.pricing.get', 'customers.pricing.save'].includes(event?.action)) return customerPricing(db, event, uid, orderNumber);
   if (['pricing.roles.list', 'pricing.roles.save'].includes(event?.action)) return manageRoles(db, event);

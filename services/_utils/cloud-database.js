@@ -1,5 +1,5 @@
 import { displayProductImage } from '../../common/product-image';
-import { skuTierPrice, skuTierProgress } from '../good/sku-pricing';
+import { skuTierPrice, skuTierProgress, formatTierHintText } from '../good/sku-pricing';
 
 export function createCloudDatabaseRequest(db, requestOrder) {
   const _ = db.command;
@@ -406,9 +406,11 @@ export function createCloudDatabaseRequest(db, requestOrder) {
           updated = row.items.filter((item) => !invalidKeys.has(itemKey(item)));
         } else {
           updated = row.items.map((item) => {
+            const rawStoreId = String(item.storeId || '1');
+            const normalizedStoreId = item.storeName === '德米' && ['1', '1000'].includes(rawStoreId) ? '1' : rawStoreId;
             const matches = action === 'select'
               ? sameSku(item, params)
-              : action === 'selectAll' || String(item.storeId) === String(params.storeId);
+              : action === 'selectAll' || normalizedStoreId === String(params.storeId);
             if (!matches) return item;
             const nextSelected = bulkSelect ? selectableKeys.has(itemKey(item)) : !!params.isSelected;
             return item.isSelected === nextSelected ? item : { ...item, isSelected: nextSelected };
@@ -426,26 +428,6 @@ export function createCloudDatabaseRequest(db, requestOrder) {
     const result = await table('cart').doc(row._id).update({ data: { items: _.set(items), updatedAt: db.serverDate() } });
     if (result.stats && !result.stats.updated) fail('购物车未保存，请刷新后重试');
     row.items = items;
-  }
-
-  function formatYuan(cents) {
-    const num = Number(cents);
-    if (!Number.isFinite(num)) return '0';
-    return (num / 100).toFixed(2).replace(/\.?0+$/, '');
-  }
-
-  function formatTierHintText(hint) {
-    if (!hint) return '';
-    if (hint.status === 'next') {
-      if (hint.currentQuantity > 0) {
-        return `已选${hint.currentQuantity}件，再买${hint.needMore}件享¥${formatYuan(hint.nextPrice)}/件（省¥${formatYuan(hint.savePerUnit)}）`;
-      }
-      return `满${hint.nextMinimum}件享¥${formatYuan(hint.nextPrice)}/件`;
-    }
-    if (hint.status === 'max') {
-      return `已享批发价（每件省¥${formatYuan(hint.savePerUnit)}）`;
-    }
-    return '';
   }
 
   function buildAvailableSkus(goods, tiers, count) {
@@ -496,6 +478,10 @@ export function createCloudDatabaseRequest(db, requestOrder) {
       const tierHint = tiers && tiers !== null ? skuTierProgress(tiers, priced.skuId, activeCount) : null;
       const item = {
         ...priced,
+        productKey: String(goods._id || line.spuId),
+        tierPricingMode: goods.tierPricingMode || '',
+        pricingTiers: Array.isArray(tiers) ? tiers : null,
+        baseSkuPrice: Number(line.price) || 0,
         tierHint,
         tierHintText: formatTierHintText(tierHint),
         availableSkus: buildAvailableSkus(goods, tiers && tiers !== null ? tiers : null, quoteQty),
@@ -608,7 +594,7 @@ export function createCloudDatabaseRequest(db, requestOrder) {
       group.goodsCount += count;
       group.storeTotalAmount += subtotal;
       group.storeTotalPayAmount += subtotal;
-      group.skuDetailVos.push({ ...sku, quantity: count, skuSpecLst: sku.specInfo, image: sku.thumb,
+      group.skuDetailVos.push({ ...sku, goodsDocumentId: String(goods._id || ''), quantity: count, skuSpecLst: sku.specInfo, image: sku.thumb,
         payPrice: sku.price, settlePrice: sku.price, realSettlePrice: sku.price, totalSkuPrice: subtotal });
     }
     const paymentMethod = methods.size > 1 ? 'mixed' : [...methods][0];
@@ -665,13 +651,24 @@ export function createCloudDatabaseRequest(db, requestOrder) {
     };
     const isPickup = params.deliveryType === 'pickup';
     const distanceEnabled = shippingRaw?.distanceEnabled === true;
-    const amapMode = shippingRaw?.amapMode === 'drive' ? 'drive' : 'region';
-    const freeDriveMinutes = Number.isSafeInteger(Number(shippingRaw?.freeDriveMinutes)) && Number(shippingRaw?.freeDriveMinutes) >= 0
-      ? Number(shippingRaw.freeDriveMinutes) : 30;
-    const freeDistanceKm = Number.isFinite(Number(shippingRaw?.freeDistanceKm)) && Number(shippingRaw?.freeDistanceKm) >= 0
-      ? Math.round(Number(shippingRaw.freeDistanceKm) * 10) / 10 : 0;
-    const maxDistanceKm = Number.isFinite(Number(shippingRaw?.maxDistanceKm)) && Number(shippingRaw?.maxDistanceKm) >= 0
-      ? Math.round(Number(shippingRaw.maxDistanceKm) * 10) / 10 : 0;
+    const amapMode = shippingRaw?.amapMode === 'region'
+      ? 'region'
+      : (shippingRaw?.amapMode === 'drive' ? 'drive' : (
+        (shippingRaw?.freeDriveMinutes !== undefined || shippingRaw?.freeDistanceKm !== undefined || shippingRaw?.maxDistanceKm !== undefined)
+          ? 'drive' : 'region'
+      ));
+    const rawDriveMinutes = Number(shippingRaw?.freeDriveMinutes);
+    const freeDriveMinutes = shippingRaw?.freeDriveMinutes !== undefined && shippingRaw?.freeDriveMinutes !== null &&
+      shippingRaw?.freeDriveMinutes !== '' && Number.isSafeInteger(rawDriveMinutes) && rawDriveMinutes >= 0 && rawDriveMinutes <= 300
+      ? rawDriveMinutes : 30;
+    const rawFreeKm = Number(shippingRaw?.freeDistanceKm);
+    const freeDistanceKm = shippingRaw?.freeDistanceKm !== undefined && shippingRaw?.freeDistanceKm !== null &&
+      shippingRaw?.freeDistanceKm !== '' && Number.isFinite(rawFreeKm) && rawFreeKm >= 0 && rawFreeKm <= 200
+      ? Math.round(rawFreeKm * 10) / 10 : 0;
+    const rawMaxKm = Number(shippingRaw?.maxDistanceKm);
+    const maxDistanceKm = shippingRaw?.maxDistanceKm !== undefined && shippingRaw?.maxDistanceKm !== null &&
+      shippingRaw?.maxDistanceKm !== '' && Number.isFinite(rawMaxKm) && rawMaxKm >= 0 && rawMaxKm <= 1000
+      ? Math.round(rawMaxKm * 10) / 10 : 0;
     let estimate = null;
     if (!isPickup && distanceEnabled && address && typeof requestOrder === 'function') {
       try {
@@ -705,7 +702,7 @@ export function createCloudDatabaseRequest(db, requestOrder) {
           ? (driving.durationMinutes <= freeDriveMinutes || driving.distanceKm <= freeDistanceKm)
           : (hasMinutes ? driving.durationMinutes <= freeDriveMinutes : (hasKm ? driving.distanceKm <= freeDistanceKm : false));
         effectiveHasRegionRule = hasMinutes || hasKm;
-        effectiveOutOfRegion = !isNearByDrive;
+        effectiveOutOfRegion = effectiveHasRegionRule && !isNearByDrive;
       }
     } else if (resolvedAddr) {
       const expectedDistrict = typeof address?.districtName === 'string' ? address.districtName.trim() : '';
@@ -769,7 +766,7 @@ export function createCloudDatabaseRequest(db, requestOrder) {
       let eligibleHundredths = 0;
       for (const group of storeGoodsList) {
         for (const item of group.skuDetailVos || []) {
-          if (!spuSet || spuSet.has(String(item.spuId || ''))) {
+          if (!spuSet || spuSet.has(String(item.spuId || '')) || (item.goodsDocumentId && spuSet.has(item.goodsDocumentId))) {
             const qty = Math.max(0, Number(item.quantity) || 0);
             const unitHundredths = Math.round(normalizeFreightUnits(item.freightUnits) * 100);
             eligibleHundredths += qty * unitHundredths;

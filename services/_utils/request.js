@@ -42,6 +42,10 @@ export function request(operation, ...args) {
   return withRequestLoading(() => performRequest(operation, ...args), title);
 }
 
+export function requestSilent(operation, ...args) {
+  return performRequest(operation, ...args);
+}
+
 async function performRequest(operation, ...args) {
   if (dataSource.mode === 'cloud') {
     if (!wx.cloud) throw new Error('当前微信版本不支持云开发');

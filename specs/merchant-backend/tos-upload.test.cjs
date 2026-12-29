@@ -124,3 +124,13 @@ test('handleRequest rejects non-admins for goods.presignUpload and advertises go
   assert.equal(session.code, 'OK');
   assert.ok(session.data.features.includes('goods.upload'));
 });
+
+test('createGoodsImageUpload rejects prototype keys in contentType', () => {
+  for (const contentType of ['constructor', '__proto__', 'toString']) {
+    const res = createGoodsImageUpload(
+      { contentType, size: 100 },
+      { TOS_ACCESS_KEY_ID: 'ak', TOS_SECRET_ACCESS_KEY: 'sk' },
+    );
+    assert.equal(res.code, 'INVALID_REQUEST');
+  }
+});

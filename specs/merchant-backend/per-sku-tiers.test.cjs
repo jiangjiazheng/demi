@@ -234,3 +234,69 @@ test('details buildDisplayTiers collapses identical adjacent prices and buildSku
   assert.equal(rows[1].active, false);
   assert.deepEqual(rows[1].tiers.map((t) => `${t.rangeText}:${t.priceText}`), ['1-4箱:46', '5-9箱:42', '10箱起批:38']);
 });
+
+test('saveGoods appending newSkus to per_sku product with multiple retail/minimum=1 rows keeps rules valid', async () => {
+  const { saveGoods, detailGoods } = require('../../cloudfunctions/wholesale_admin/goods');
+  const store = {
+    wholesale_goods: {
+      g1: {
+        title: '双规格商品',
+        spuId: '10000001',
+        categoryIds: [],
+        tierPricingMode: 'per_sku',
+        pricingRevision: 'rev-1',
+        minSalePrice: 200,
+        maxSalePrice: 4600,
+        isPutOnSale: 1,
+        primaryImage: 'https://example.com/a.jpg',
+        images: ['https://example.com/a.jpg'],
+        desc: [],
+        specList: [{ specId: 'spec-1', title: '规格', specValueList: [
+          { specValueId: 'v-pack', specValue: '包' },
+          { specValueId: 'v-box', specValue: '箱' },
+        ] }],
+        skuList: [
+          { skuId: 'pack', price: 200, priceInfo: [{ priceType: 1, price: 200 }], stockInfo: { stockQuantity: 10 }, specInfo: [{ specId: 'spec-1', specValueId: 'v-pack', specValue: '包' }] },
+          { skuId: 'box', price: 4600, priceInfo: [{ priceType: 1, price: 4600 }], stockInfo: { stockQuantity: 5 }, specInfo: [{ specId: 'spec-1', specValueId: 'v-box', specValue: '箱' }] },
+        ],
+      },
+    },
+    wholesale_pricing_rules: {
+      g1: {
+        revision: 'rev-1',
+        rows: [
+          { role: retail, minimum: 1, prices: [{ id: 'pack', price: 200 }] },
+          { role: retail, minimum: 1, prices: [{ id: 'box', price: 4600 }] },
+        ],
+      },
+    },
+    wholesale_categories: { tree: { items: [] } },
+    wholesale_pricing_roles: { catalog: { roles: [] } },
+    wholesale_settings: {},
+  };
+  const db = makeDb(store);
+  const d1 = await detailGoods(db, { id: 'g1' });
+  assert.equal(d1.code, 'OK');
+
+  const added = await saveGoods(db, {
+    id: 'g1',
+    revision: d1.data.revision,
+    value: {
+      ...d1.data.value,
+      newSkus: [{ name: '提', price: 1800, stock: 20 }],
+    },
+  });
+  assert.equal(added.code, 'OK');
+
+  const savedRows = store.wholesale_pricing_rules.g1.rows;
+  const savedSkus = store.wholesale_goods.g1.skuList;
+  assert.equal(validRows(savedRows, savedSkus, 'per_sku'), true);
+
+  const d2 = await detailGoods(db, { id: 'g1' });
+  const resaved = await saveGoods(db, {
+    id: 'g1',
+    revision: d2.data.revision,
+    value: { ...d2.data.value, title: '双规格商品-更新' },
+  });
+  assert.equal(resaved.code, 'OK');
+});

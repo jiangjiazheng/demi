@@ -1,5 +1,5 @@
 const { randomUUID } = require('node:crypto');
-const { findConfig, configValue, first } = require('./catalog');
+const { configValue } = require('./catalog');
 
 const settingsCollection = 'wholesale_settings';
 const storesKey = 'stores';
@@ -48,9 +48,18 @@ function normalizeStoreList(rawList) {
   return normalized;
 }
 
+async function findStoresConfig(client, command) {
+  const { data } = await client.collection(settingsCollection)
+    .where(command.or([{ _id: storesKey }, { key: storesKey }]))
+    .limit(2)
+    .get();
+  if (data.length > 1) return { duplicate: true };
+  return { row: data[0] };
+}
+
 async function listStores(db) {
   try {
-    const found = await findConfig(db, storesKey);
+    const found = await findStoresConfig(db, db.command);
     if (found?.duplicate || !found?.row) return [{ ...DEFAULT_STORE }];
     return normalizeStoreList(configValue(found.row)?.stores);
   } catch {
@@ -58,26 +67,11 @@ async function listStores(db) {
   }
 }
 
-async function writeStores(db, found, nextStores) {
-  if (!found.row) {
-    try {
-      await db.collection(settingsCollection).add({
-        _id: storesKey,
-        key: storesKey,
-        value: { stores: nextStores },
-      });
-      return null;
-    } catch {
-      return { code: 'CONFLICT', message: '店铺配置已变更，请刷新后重试' };
-    }
-  }
-  return db.runTransaction(async (transaction) => {
-    const doc = transaction.collection(settingsCollection).doc(found.row._id);
-    const current = first(await doc.get());
-    if (!current) return { code: 'CONFLICT', message: '店铺配置已变更，请刷新后重试' };
-    await doc.update({ value: db.command.set({ stores: nextStores }) });
-    return null;
-  });
+function unarchivedStoreFilter(command, storeId) {
+  return command.and([
+    { storeId },
+    command.or([{ archivedByMerchant: command.exists(false) }, { archivedByMerchant: false }]),
+  ]);
 }
 
 async function manageStores(db, event = {}) {
@@ -85,10 +79,6 @@ async function manageStores(db, event = {}) {
   if (action === 'stores.list') {
     return ok({ stores: await listStores(db) });
   }
-
-  const found = await findConfig(db, storesKey);
-  if (found.duplicate) return { code: 'CONFLICT', message: '店铺配置存在重复记录，请检查数据库' };
-  const current = found.row ? normalizeStoreList(configValue(found.row)?.stores) : [{ ...DEFAULT_STORE }];
 
   if (action === 'stores.create' || action === 'stores.save') {
     const isCreate = action === 'stores.create';
@@ -101,57 +91,79 @@ async function manageStores(db, event = {}) {
       return invalid('电话、地址或备注格式无效或超出长度限制');
     }
 
-    if (isCreate) {
-      if (current.length >= 50) return invalid('最多可创建 50 个店铺');
-      if (current.some((item) => item.name === name)) return invalid('店铺名称已存在');
-      const store = {
-        id: 'store_' + randomUUID().replace(/-/g, '').slice(0, 12),
-        name,
-        phone,
-        address,
-        remark,
-        enabled: event.enabled !== false,
-        isDefault: false,
-      };
-      const next = [...current, store];
-      const err = await writeStores(db, found, next);
-      if (err) return err;
-      return ok({ store, stores: next });
-    }
+    return db.runTransaction(async (transaction) => {
+      const found = await findStoresConfig(transaction, db.command);
+      if (found.duplicate) return { code: 'CONFLICT', message: '店铺配置存在重复记录，请检查数据库' };
+      const current = found.row ? normalizeStoreList(configValue(found.row)?.stores) : [{ ...DEFAULT_STORE }];
+      let next;
+      let resultStore;
 
-    const id = typeof event.id === 'string' ? event.id.trim() : '';
-    const existing = current.find((item) => item.id === id);
-    if (!existing) return notFound('店铺不存在');
-    if (current.some((item) => item.name === name && item.id !== id)) return invalid('店铺名称已存在');
-    if (existing.isDefault && event.enabled === false) return invalid('默认店铺不可停用');
-    const updated = {
-      ...existing,
-      name,
-      phone,
-      address,
-      remark,
-      enabled: existing.isDefault ? true : (event.enabled === undefined ? existing.enabled : event.enabled !== false),
-    };
-    const next = current.map((item) => (item.id === id ? updated : item));
-    const err = await writeStores(db, found, next);
-    if (err) return err;
-    return ok({ store: updated, stores: next });
+      if (isCreate) {
+        if (current.length >= 50) return invalid('最多可创建 50 个店铺');
+        if (current.some((item) => item.name === name)) return invalid('店铺名称已存在');
+        resultStore = {
+          id: 'store_' + randomUUID().replace(/-/g, '').slice(0, 12),
+          name,
+          phone,
+          address,
+          remark,
+          enabled: event.enabled !== false,
+          isDefault: false,
+        };
+        next = [...current, resultStore];
+      } else {
+        const id = typeof event.id === 'string' ? event.id.trim() : '';
+        const existing = current.find((item) => item.id === id);
+        if (!existing) return notFound('店铺不存在');
+        if (current.some((item) => item.name === name && item.id !== id)) return invalid('店铺名称已存在');
+        if (existing.isDefault && event.enabled === false) return invalid('默认店铺不可停用');
+        resultStore = {
+          ...existing,
+          name,
+          phone,
+          address,
+          remark,
+          enabled: existing.isDefault ? true : (event.enabled === undefined ? existing.enabled : event.enabled !== false),
+        };
+        next = current.map((item) => (item.id === id ? resultStore : item));
+      }
+
+      if (!found.row) {
+        try {
+          await transaction.collection(settingsCollection).add({
+            _id: storesKey,
+            key: storesKey,
+            value: { stores: next },
+          });
+        } catch {
+          return { code: 'CONFLICT', message: '店铺配置已变更，请刷新后重试' };
+        }
+      } else {
+        await transaction.collection(settingsCollection).doc(found.row._id)
+          .update({ value: db.command.set({ stores: next }) });
+      }
+      return ok({ store: resultStore, stores: next });
+    });
   }
 
   if (action === 'stores.delete') {
     const id = typeof event.id === 'string' ? event.id.trim() : '';
     if (!id) return invalid('店铺编号无效');
     if (id === DEFAULT_STORE.id) return invalid('默认店铺「德米」不可删除');
-    const existing = current.find((item) => item.id === id);
-    if (!existing) return notFound('店铺不存在');
 
     return db.runTransaction(async (transaction) => {
+      const found = await findStoresConfig(transaction, db.command);
+      if (found.duplicate) return { code: 'CONFLICT', message: '店铺配置存在重复记录，请检查数据库' };
+      const current = found.row ? normalizeStoreList(configValue(found.row)?.stores) : [{ ...DEFAULT_STORE }];
+      const existing = current.find((item) => item.id === id);
+      if (!existing) return notFound('店铺不存在');
+
       const { data: linked } = await transaction.collection('wholesale_goods')
-        .where({ storeId: id })
-        .field({ _id: true, archivedByMerchant: true })
-        .limit(50)
+        .where(unarchivedStoreFilter(db.command, id))
+        .field({ _id: true })
+        .limit(1)
         .get();
-      if ((linked || []).some((goods) => !goods.archivedByMerchant)) {
+      if (linked?.length) {
         return invalid('该店铺下仍有未归档商品，请先调整商品所属店铺后再删除');
       }
       const next = current.filter((item) => item.id !== id);

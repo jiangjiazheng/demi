@@ -390,3 +390,47 @@ test('reserved online wechat confirmReceived grants points idempotently', async 
   assert.equal(res.data.pointsGrantedAmount, 60);
   assert.equal(store.wholesale_user_points[customerKey('user-1')].balance, 60);
 });
+
+test('orders.complete blocks pending cancelRequest and points.adjust rejects mismatched requestId or spoofed now', async () => {
+  const { store, db } = createFixture();
+  const key = customerKey('user-1');
+  store.wholesale_orders.o_cancel = {
+    _openid: 'user-1',
+    orderNo: 'ORD-CANCEL-1',
+    paymentMethod: 'offline',
+    orderStatus: 10,
+    orderStatusName: '已接单·待配货',
+    payStatus: 0,
+    paymentAmount: 5000,
+    paidAmount: 0,
+    unpaidAmount: 5000,
+    merchantConfirmedAt: 1000,
+    cancelRequest: { status: 'pending', reason: '不要了' },
+    orderItemVOs: [{ id: '1', goodsDocumentId: 'g1', skuId: 'sku-20kg', buyQuantity: 1, unitPoints: 30, earnedPoints: 30, returnedQuantity: 0 }],
+  };
+  const blocked = await handleRequest(db, 'admin-1', { action: 'orders.complete', orderNo: 'ORD-CANCEL-1' });
+  assert.equal(blocked.code, 'INVALID_REQUEST');
+  assert.match(blocked.message, /取消申请/);
+
+  const before = Date.now();
+  const adjusted = await handleRequest(db, 'admin-1', {
+    action: 'customers.points.adjust',
+    customerKey: key,
+    delta: 50,
+    note: '活动赠送',
+    requestId: 'adj-fixture-00001',
+    now: 12345,
+  });
+  assert.equal(adjusted.code, 'OK');
+  assert.ok(store.wholesale_user_points[key].updatedAt >= before);
+
+  const mismatch = await handleRequest(db, 'admin-1', {
+    action: 'customers.points.adjust',
+    customerKey: key,
+    delta: 99,
+    note: '活动赠送',
+    requestId: 'adj-fixture-00001',
+  });
+  assert.equal(mismatch.code, 'INVALID_REQUEST');
+  assert.match(mismatch.message, /操作编号已用于其他积分调整/);
+});
