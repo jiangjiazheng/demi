@@ -5,7 +5,7 @@
   align-items: center;
   box-sizing: border-box;
   height: calc(100vh - 100rpx);
-  background-color: #f5f5f5;
+  background-color: var(--dm-bg, #f5f7fa);
 }
 .cart-empty .cart-img {
   width: 160rpx;
@@ -25,8 +25,8 @@
   border-radius: 36rpx;
   text-align: center;
   line-height: 72rpx;
-  border: 2rpx solid #fa4126;
-  color: #fa4126;
+  border: 2rpx solid var(--dm-accent, #f54a1c);
+  color: var(--dm-accent, #f54a1c);
   background-color: transparent;
   font-size: 28rpx;
   font-weight: bold;

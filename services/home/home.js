@@ -1,4 +1,4 @@
-import { request } from '../_utils/request';
+import { request, requestSilent } from '../_utils/request';
 import { config, cdnBase } from '../../config/index';
 
 /** 获取首页数据 */
@@ -44,9 +44,9 @@ function mockFetchHome() {
 }
 
 /** 获取首页数据 */
-export function fetchHome() {
+export function fetchHome(options = {}) {
   if (config.useMock) {
     return mockFetchHome();
   }
-  return request('fetchHome');
+  return options?.silent ? requestSilent('fetchHome') : request('fetchHome');
 }

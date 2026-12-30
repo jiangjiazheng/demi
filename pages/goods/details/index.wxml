@@ -93,7 +93,7 @@
         <view class="goods-tag">
           <t-button open-type="share" t-class="shareBtn" variant="text">
             <view class="btn-icon">
-              <t-icon name="share" size="40rpx" color="#000" />
+              <t-icon name="share" size="34rpx" color="#5c6b7e" />
               <view class="share-text">分享</view>
             </view>
           </t-button>
@@ -155,8 +155,10 @@
       <view class="desc-content__bar" />
       <text class="desc-content__title--text">商品详情</text>
     </view>
-    <view wx:if="{{details.desc.length > 0}}" wx:for="{{details.desc}}" wx:key="index">
-      <t-image t-class="desc-content__img" src="{{item}}" mode="widthFix" />
+    <view class="desc-content__list" wx:if="{{details.desc.length > 0}}">
+      <view class="desc-content__item" wx:for="{{details.desc}}" wx:key="index">
+        <t-image t-class="desc-content__img" src="{{item}}" mode="widthFix" />
+      </view>
     </view>
   </view>
   <view class="goods-bottom-operation">

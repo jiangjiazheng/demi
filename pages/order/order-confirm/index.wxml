@@ -4,6 +4,7 @@
 <wxs module="getNotes" src="./getNotes.wxs" />
 <view class="order-sure" wx:if="{{!loading}}">
   <view class="delivery-switch-card">
+    <view class="delivery-switch-thumb {{deliveryType === 'pickup' ? 'is-pickup' : ''}}" />
     <view
       class="delivery-switch-item {{deliveryType === 'delivery' ? 'is-active' : ''}}"
       data-type="delivery"
@@ -55,7 +56,8 @@
   >
     <view class="store-wrapper">
       <t-icon prefix="wr" size="40rpx" color="#333333" name="store" class="store-logo" />
-      {{stores.storeName}}
+      <text class="store-name">{{stores.storeName}}</text>
+      <text class="store-offline-tag" wx:if="{{settleDetailData.paymentMethod === 'offline'}}">交货后线下付款</text>
     </view>
     <view
       wx:if="{{orderCardList[storeIndex].goodsList.length > 0}}"
@@ -76,7 +78,7 @@
       </view>
     </view>
   </view>
-  <view class="pay-detail">
+  <view class="pay-detail {{quoteLoading ? 'is-updating' : ''}}">
     <view class="pay-item">
       <text>商品总额</text>
       <price
@@ -154,7 +156,7 @@
       </view>
     </view>
   </view>
-  <view class="amount-wrapper">
+  <view class="amount-wrapper {{quoteLoading ? 'is-updating' : ''}}">
     <view class="pay-amount">
       <text class="order-num">共{{settleDetailData.totalGoodsCount}}件</text>
       <text>小计</text>
@@ -163,9 +165,9 @@
   </view>
   <view class="wx-pay-cover">
     <view class="wx-pay">
-      <price decimalSmaller fill class="price" price="{{settleDetailData.totalPayAmount || '0'}}" />
-      <view class="submit-btn {{ settleDetailData.settleType === 1 || quoteStatus === 'failed' ? '':'btn-gray'}}" bindtap="submitOrder">
-        {{quoteStatus === 'failed' ? '重试获取报价' : '提交订单'}}
+      <price decimalSmaller fill class="price {{quoteLoading ? 'is-updating' : ''}}" price="{{settleDetailData.totalPayAmount || '0'}}" />
+      <view class="submit-btn {{ quoteLoading || (settleDetailData.settleType !== 1 && quoteStatus !== 'failed') ? 'btn-gray':''}}" bindtap="submitOrder">
+        {{quoteLoading ? '计算中…' : quoteStatus === 'failed' ? '重试获取报价' : '提交订单'}}
       </view>
     </view>
   </view>

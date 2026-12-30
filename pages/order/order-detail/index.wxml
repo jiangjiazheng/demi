@@ -10,13 +10,17 @@
   <view wx:elif="{{order.orderNo}}" class="order-detail">
     <view class="header">
       <view class="order-detail__header">
-        <view class="title">{{_order.statusDesc}}</view>
+        <view class="title" style="display: flex; align-items: center; gap: 12rpx;">
+          <text>{{_order.statusDesc}}</text>
+          <t-icon wx:if="{{order.orderStatus === 40}}" name="deliver" prefix="wr" size="40rpx" color="#134e7a" />
+        </view>
         <view wx:if="{{_order.returnStatusName}}" class="desc">{{_order.returnStatusName}}</view>
         <view
           wx:if="{{order.estimatedDeliveryTime && order.orderStatus !== 50 && order.orderStatus !== 80 && order.orderStatus !== 90}}"
-          style="margin-top: 10rpx; font-size: 26rpx; font-weight: 500; color: #FFF8E6;"
+          style="display: flex; align-items: center; gap: 8rpx; margin-top: 8rpx; font-size: 26rpx; font-weight: 500; color: #5c6b7e;"
         >
-          {{order.deliveryType === 'pickup' ? '预计可自提：' : '预计送达：'}}{{_order.estimatedDeliveryTimeDisplay || order.estimatedDeliveryTime}}
+          <t-icon name="time" size="28rpx" color="#5c6b7e" />
+          <text>{{order.deliveryType === 'pickup' ? '预计可自提：' : '预计送达：'}}{{_order.estimatedDeliveryTimeDisplay || order.estimatedDeliveryTime}}</text>
         </view>
         <view class="desc">
           <block wx:if="{{ order.holdStatus === 1 }}">
@@ -68,7 +72,12 @@
       </view>
     </view>
     <!-- 店铺及商品 -->
-    <order-card order="{{_order}}" use-top-right-slot>
+    <order-card order="{{_order}}" use-top-right-slot useLogoSlot>
+      <view slot="top-left" class="order-detail-store">
+        <t-icon prefix="wr" name="store" size="36rpx" color="#1a2233" />
+        <text class="order-detail-store__name">{{_order.storeName}}</text>
+        <text wx:if="{{order.paymentMethod === 'offline'}}" class="order-detail-store__tag">交货后线下付款</text>
+      </view>
       <block wx:if="{{_order.isMultiStore}}">
         <block wx:for="{{_order.storeGroups}}" wx:for-item="group" wx:key="storeId">
           <view class="order-store-group-header">
@@ -187,15 +196,11 @@
       </view>
     </order-card>
     <view class="pay-detail padding-inline">
-      <view class="pay-item" wx:if="{{order.paymentMethod === 'offline'}}">
-        <text>付款方式</text>
-        <text class="pay-item__right">交货后线下付款</text>
-      </view>
       <view class="pay-item order-number-row">
         <text>订单编号</text>
         <view class="pay-item__right order-number-value" bindtap="onOrderNumCopy">
           <text class="order-no">{{order.orderNo}}</text>
-          <view class="pay-item__right__copy">复制</view>
+          <t-icon name="copy" size="28rpx" color="#99a6b5" />
         </view>
       </view>
       <view class="pay-item">
@@ -203,6 +208,14 @@
         <view class="pay-item__right">
           <text class="order-no normal-color">{{formatCreateTime}}</text>
         </view>
+      </view>
+      <view class="pay-item">
+        <text>配送方式</text>
+        <text class="pay-item__right">{{order.deliveryType === 'pickup' ? '到店自提' : '商家配送'}}</text>
+      </view>
+      <view class="pay-item" wx:if="{{order.paymentMethod === 'offline'}}">
+        <text>付款方式</text>
+        <text class="pay-item__right">交货后线下付款</text>
       </view>
       <view class="border-bottom border-bottom-margin" />
       <view wx:if="{{showInvoice}}" class="pay-item">

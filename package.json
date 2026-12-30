@@ -6,6 +6,8 @@
   "scripts": {
     "preview:wechat": "node scripts/wechat-ci.cjs preview",
     "upload:wechat": "node scripts/wechat-ci.cjs upload",
+    "upload:images": "node scripts/upload-goods-images.cjs",
+    "admin": "node scripts/admin-cli.cjs",
     "db:classify-existing": "node database/migrations/20261208-classify-existing.cjs",
     "db:merge-apparel": "node database/migrations/20261208-merge-apparel.cjs",
     "test": "node --test specs/merchant-backend/*.test.cjs",

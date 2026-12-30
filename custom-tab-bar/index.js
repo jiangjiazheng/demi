@@ -53,7 +53,7 @@ Component({
     refreshCartCount() {
       const seq = (this._cartCountSeq || 0) + 1;
       this._cartCountSeq = seq;
-      return fetchCartGroupData({ previewPrices: false })
+      return fetchCartGroupData({ previewPrices: false }, { silent: true })
         .then(({ data }) => {
           if (this._cartCountSeq !== seq) return;
           const next = normalizeCount(cartCount(data));

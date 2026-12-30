@@ -388,3 +388,98 @@ test('refreshData waits for in-flight cartChange write before calling fetchCartG
   await refreshing;
   assert.deepEqual(events, ['write:start', 'write:end', 'fetch']);
 });
+
+test('onShow loads normally on first open and refreshes silently when cartGroupData already exists', async () => {
+  const cartPayload = {
+    storeGoods: [{
+      storeId: '1',
+      storeName: '德米',
+      promotionGoodsList: [{
+        promotionCode: 'EMPTY_PROMOTION',
+        goodsPromotionList: [
+          { spuId: '101', skuId: 's1', price: 8800, quantity: 2, stockQuantity: 10, isSelected: true },
+        ],
+      }],
+      shortageGoodsList: [],
+    }],
+    invalidGoodItems: [],
+  };
+  const { page, fetchCalls } = await createCartPage({ cartPayload });
+  page.onShow();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(fetchCalls.length, 1);
+  assert.equal(fetchCalls[0].options?.silent, false);
+
+  page.onShow();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(fetchCalls.length, 2);
+  assert.equal(fetchCalls[1].options?.silent, true);
+});
+
+test('silent onShow refresh failure keeps existing cartGroupData and shows toast', async () => {
+  const cartPayload = {
+    storeGoods: [{
+      storeId: '1',
+      storeName: '德米',
+      promotionGoodsList: [{
+        promotionCode: 'EMPTY_PROMOTION',
+        goodsPromotionList: [
+          { spuId: '101', skuId: 's1', price: 8800, quantity: 2, stockQuantity: 10, isSelected: true },
+        ],
+      }],
+      shortageGoodsList: [],
+    }],
+    invalidGoodItems: [],
+  };
+  let shouldFail = false;
+  const { page, toasts } = await createCartPage({
+    cartPayload,
+    fetchImpl: async () => {
+      if (shouldFail) throw new Error('网络抖动');
+      return { data: structuredClone(cartPayload) };
+    },
+  });
+  await page.refreshData();
+  shouldFail = true;
+  page.onShow();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(toasts[0]?.title, '网络抖动');
+  assert.equal(page.data.cartLoadError, false);
+  assert.equal(page.data.cartGroupData.storeGoods[0].promotionGoodsList[0].goodsPromotionList[0].quantity, 2);
+});
+
+test('in-flight silent onShow refresh does not overwrite optimistic quantity or selection edit', async () => {
+  const cartPayload = {
+    storeGoods: [{
+      storeId: '1',
+      storeName: '德米',
+      promotionGoodsList: [{
+        promotionCode: 'EMPTY_PROMOTION',
+        goodsPromotionList: [
+          { spuId: '101', skuId: 's1', price: 8800, quantity: 2, stockQuantity: 10, isSelected: true },
+        ],
+      }],
+      shortageGoodsList: [],
+    }],
+    invalidGoodItems: [],
+  };
+  let resolveSecond;
+  let count = 0;
+  const { page } = await createCartPage({
+    cartPayload,
+    fetchImpl: () => {
+      count += 1;
+      if (count === 1) return Promise.resolve({ data: structuredClone(cartPayload) });
+      return new Promise((resolve) => { resolveSecond = resolve; });
+    },
+  });
+  await page.refreshData();
+  page.onShow();
+  await new Promise((r) => setTimeout(r, 0));
+
+  const goods = page.data.cartGroupData.storeGoods[0].promotionGoodsList[0].goodsPromotionList[0];
+  page.onQuantityChange({ detail: { goods, quantity: 5 } });
+  resolveSecond({ data: structuredClone(cartPayload) });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(page.data.cartGroupData.storeGoods[0].promotionGoodsList[0].goodsPromotionList[0].quantity, 5);
+});

@@ -67,7 +67,7 @@
                 catchspecs="specsTap"
                 catchclick="goGoodsDetail"
               >
-                <view slot="after-desc" class="tier-hint" wx:if="{{goods.tierHintText}}">{{goods.tierHintText}}</view>
+                <view slot="after-desc" class="tier-hint {{(managing ? goods.manageSelected : goods.isSelected) ? '' : 'tier-hint--idle'}}" wx:if="{{goods.tierHintText}}">{{goods.tierHintText}}</view>
                 <view slot="thumb-cover" class="stock-mask" wx:if="{{goods.shortageStock || goods.stockQuantity <= 3}}">
                   仅剩{{goods.stockQuantity}}件
                 </view>

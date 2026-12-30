@@ -12,24 +12,26 @@
 <view class="address-card wr-class">
 	<t-cell wx:if="{{addressData && addressData.detailAddress}}" bindtap="onAddressTap" hover>
 		<view class="order-address" slot="title">
-			<t-icon name="location" color="#333333" size="40rpx" />
+			<view class="address-pin">
+				<t-icon name="location-filled" color="#134e7a" size="34rpx" />
+			</view>
 			<view class="address-content">
-				<view class="title">
+				<view class="info">
+					<text class="info-name">{{addressData.name}}</text>
+					<text class="info-phone">{{utils.hidePhoneNum(addressData.phone)}}</text>
 					<view class="address-tag" wx:if="{{addressData.addressTag}}">
 						{{addressData.addressTag}}
 					</view>
-					{{addressData.provinceName}} {{addressData.cityName}} {{addressData.districtName}}
 				</view>
-				<view class="detail">{{addressData.detailAddress}}</view>
-				<view class="info">
-					{{addressData.name}} {{utils.hidePhoneNum(addressData.phone)}}
+				<view class="detail">
+					{{addressData.provinceName}}{{addressData.cityName}}{{addressData.districtName}}{{addressData.detailAddress}}
 				</view>
 			</view>
 			<t-icon
 			 class="address__right"
 			 name="chevron-right"
-			 color="#BBBBBB"
-			 size="40rpx"
+			 color="#99a6b5"
+			 size="36rpx"
 			/>
 		</view>
 	</t-cell>
@@ -39,8 +41,7 @@
 	 title="添加收货地址"
 	 hover
 	>
-		<t-icon name="add-circle" slot="left-icon" size="40rpx" />
+		<t-icon name="add-circle" slot="left-icon" size="40rpx" color="#134e7a" />
 	</t-cell>
-	<view class="top-line" />
 </view>
 

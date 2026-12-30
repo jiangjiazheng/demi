@@ -42,20 +42,20 @@
 }
 
 .btn-bar .right .normal {
-  --td-button-default-color: #333333;
-  --td-button-default-border-color: #dddddd;
+  --td-button-default-color: var(--dm-text-sub, #5c6b7e);
+  --td-button-default-border-color: #d8dee6;
 }
 
 .btn-bar .right .primary {
   --td-button-default-color: #fff;
-  --td-button-default-bg-color: #fa4126;
-  --td-button-default-border-color: #fa4126;
-  --td-button-default-active-bg-color: #fa42269c;
+  --td-button-default-bg-color: var(--dm-accent, #f54a1c);
+  --td-button-default-border-color: var(--dm-accent, #f54a1c);
+  --td-button-default-active-bg-color: #d93e15;
 }
 
 .t-button {
   --td-button-default-color: #000;
-  --td-button-primary-text-color: #fa4126;
+  --td-button-primary-text-color: var(--dm-accent, #f54a1c);
 }
 
 .return-sheet {

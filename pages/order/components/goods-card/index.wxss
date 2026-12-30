@@ -88,9 +88,15 @@
   margin: 8rpx 0;
 }
 .wr-goods-card__specs__desc {
-  display: flex;
+  display: inline-flex;
   align-self: flex-start;
   flex-direction: row;
+  padding: 4rpx 14rpx;
+  margin-top: 8rpx;
+  border-radius: 8rpx;
+  background: var(--dm-bg, #f5f7fa);
+  color: var(--dm-text-sub, #5c6b7e);
+  font-size: 22rpx;
 }
 .wr-goods-card__specs__desc-text {
   height: 100%;
@@ -150,12 +156,12 @@
 }
 .wr-goods-card__price {
   white-space: nowrap;
-  font-weight: bold;
+  font-weight: 600;
   order: 1;
-  color: #fa4126;
-  font-size: 36rpx;
+  color: var(--dm-text, #1a2233);
+  font-size: 30rpx;
   margin: 0;
-  line-height: 48rpx;
+  line-height: 44rpx;
 }
 .wr-goods-card__origin-price {
   white-space: nowrap;

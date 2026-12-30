@@ -13,6 +13,7 @@ Page({
     placeholder: '备注信息',
     stripeImg,
     loading: false,
+    quoteLoading: false,
     quoteStatus: '',
     settleDetailData: {
       storeGoodsList: [], //正常下单商品列表
@@ -81,7 +82,7 @@ Page({
     this.handleOptionsParams({ goodsRequestList });
   },
   // 处理不同情况下跳转到结算页时需要的参数
-  handleOptionsParams(options, couponList) {
+  handleOptionsParams(options, couponList, { keepLayout = false } = {}) {
     if (this.checkoutClosed) return;
     let { goodsRequestList } = this; // 商品列表
     let { userAddressReq } = this; // 收货地址
@@ -109,7 +110,7 @@ Page({
       goodsRequestList = [];
     }
     if (!Array.isArray(goodsRequestList) || !goodsRequestList.length) {
-      this.setData({ loading: false });
+      this.setData({ loading: false, quoteLoading: false });
       this.handleError(new Error('结算商品信息无效，请返回重试'));
       return Promise.resolve();
     }
@@ -139,7 +140,13 @@ Page({
       this.settleReady = false;
       this.userAddressReq = userAddressReq;
       const isPriceRefresh = this.data.quoteStatus === 'refreshing' || this.data.quoteStatus === 'failed';
-      this.setData({ loading: true, quoteStatus: isPriceRefresh ? 'refreshing' : '' });
+      if (keepLayout) {
+        this.setData({ quoteLoading: true, quoteStatus: isPriceRefresh ? 'refreshing' : '' });
+      } else {
+        this.setData({ loading: true, quoteLoading: false, quoteStatus: isPriceRefresh ? 'refreshing' : '' });
+      }
+    } else if (keepLayout) {
+      this.setData({ quoteLoading: true });
     }
     return fetchSettleDetail(params).then(
       (res) => {
@@ -153,6 +160,7 @@ Page({
         const nextQuoteStatus = this.data.quoteStatus ? 'review' : '';
         this.setData({
           loading: false,
+          quoteLoading: false,
           quoteStatus: nextQuoteStatus,
         }, () => {
           if (!this.checkoutClosed && (!isCloudCheckout || this.settleRefresh === refresh)) {
@@ -225,6 +233,7 @@ Page({
 
     this.setData({
       loading: false,
+      quoteLoading: false,
     });
   },
   getRequestGoodsList(storeGoodsList) {
@@ -413,7 +422,7 @@ Page({
     const nextType = e.currentTarget.dataset.type === 'pickup' ? 'pickup' : 'delivery';
     if (nextType === this.data.deliveryType) return;
     this.setData({ deliveryType: nextType }, () => {
-      this.handleOptionsParams({});
+      this.handleOptionsParams({}, undefined, { keepLayout: true });
     });
   },
   onPickupInput(e) {
@@ -425,7 +434,7 @@ Page({
   submitOrder() {
     const { settleDetailData, userAddressReq, invoiceData, storeInfoList, submitCouponList, deliveryType, pickupContact } = this.data;
     const { goodsRequestList } = this;
-    if (this.checkoutClosed || this.payLock || this.submittedOrderNo) return;
+    if (this.checkoutClosed || this.payLock || this.submittedOrderNo || this.data.quoteLoading) return;
     if (isCloudCheckout && !this.settleReady) {
       if (this.data.quoteStatus === 'failed' && !this.data.loading) this.handleOptionsParams({});
       return;

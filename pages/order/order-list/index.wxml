@@ -24,7 +24,7 @@
     normal-bar-height="{{200}}"
     max-bar-height="{{272}}"
     refreshTimeout="{{3000}}"
-    background="#f5f5f5"
+    background="#f5f7fa"
     use-loading-slot
     loading-size="60rpx"
     value="{{pullDownRefreshing}}"
@@ -44,7 +44,10 @@
     >
       <view slot="top-left" class="order-number">
         <text decode>订单号&nbsp;</text>
-        {{order.orderNo}}
+        <text class="order-number__text">{{order.orderNo}}</text>
+        <view class="order-number__copy" catchtap="onCopyOrderNo" data-order-no="{{order.orderNo}}">
+          <t-icon name="copy" size="26rpx" color="#99a6b5" />
+        </view>
       </view>
       <block wx:if="{{order.isMultiStore}}">
         <block wx:for="{{order.storeGroups}}" wx:for-item="group" wx:key="storeId">
@@ -75,9 +78,10 @@
       <view slot="more">
         <view
           wx:if="{{order.estimatedDeliveryTime && order.status !== 50 && order.status !== 80 && order.status !== 90}}"
-          style="font-size: 24rpx; color: #134E7A; background: #F0F6FC; padding: 10rpx 16rpx; border-radius: 8rpx; margin-bottom: 12rpx;"
+          class="order-eta-bar"
         >
-          {{order.deliveryType === 'pickup' ? '预计可自提：' : '预计送达：'}}{{order.estimatedDeliveryTimeDisplay || order.estimatedDeliveryTime}}
+          <t-icon name="time" size="28rpx" color="#134e7a" />
+          <text>{{order.deliveryType === 'pickup' ? '预计可自提：' : '预计送达：'}}{{order.estimatedDeliveryTimeDisplay || order.estimatedDeliveryTime}}</text>
         </view>
         <view class="price-total">
           <text>总价</text>

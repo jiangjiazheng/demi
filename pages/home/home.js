@@ -58,7 +58,7 @@ Page({
         pageLoading: true,
       });
     }
-    return fetchHome().then(({ swiper, tabList, activityImg, defaultTabKey }) => {
+    return fetchHome({ silent }).then(({ swiper, tabList, activityImg, defaultTabKey }) => {
       if (requestId !== this.homeRequestId) return;
       this.homeConfigFailed = false;
       this.homeInitialized = true;

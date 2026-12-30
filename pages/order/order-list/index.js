@@ -194,6 +194,14 @@ Page({
     this.refreshList(this.data.curTab);
   },
 
+  onCopyOrderNo(e) {
+    const orderNo = String(e.currentTarget.dataset.orderNo || '');
+    if (!orderNo) return;
+    wx.setClipboardData({
+      data: orderNo,
+    });
+  },
+
   onOrderCardTap(e) {
     const { order } = e.currentTarget.dataset;
     this.setData({ backRefresh: true });

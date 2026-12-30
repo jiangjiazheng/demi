@@ -56,7 +56,7 @@
   z-index: 99;
   white-space: nowrap;
   border-radius: 14rpx;
-  background-color: #f54a1c !important;
+  background-color: var(--dm-accent, #f54a1c) !important;
   font-size: 20rpx;
   font-weight: 500;
 }
@@ -98,16 +98,17 @@
 }
 
 .bar-separately {
-  background: #fff4ee;
-  color: #f54a1c;
+  background: var(--dm-brand, #134e7a);
+  color: #fff;
   font-weight: 600;
-  border-radius: 40rpx 0 0 40rpx;
+  border-radius: 40rpx;
+  margin-right: 12rpx;
 }
 
 .bar-buy {
-  background-color: #f54a1c;
+  background-color: var(--dm-accent, #f54a1c);
   font-weight: 600;
-  border-radius: 0rpx 40rpx 40rpx 0rpx;
+  border-radius: 40rpx;
 }
 
 .flex {

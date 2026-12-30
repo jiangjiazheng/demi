@@ -1,4 +1,4 @@
-import { request } from '../../services/_utils/request';
+import { request, requestSilent } from '../../services/_utils/request';
 import { dataSource } from '../../config/data-source';
 import { fetchUserCenter } from '../../services/usercenter/fetchUsercenter';
 import { getCustomerServicePhone } from '../../services/usercenter/customerService';
@@ -125,16 +125,17 @@ Page({
 
   onShow() {
     this.getTabBar().init();
-    this.init();
+    this.init({ silent: Boolean(this.usercenterLoaded) });
   },
   onPullDownRefresh() {
     this.init();
   },
 
-  init() {
-    this.fetUseriInfoHandle();
+  init({ silent = false } = {}) {
+    this.fetUseriInfoHandle({ silent });
     if (!config.useMock && dataSource.mode === 'cloud') {
-      request('fetchUserPoints')
+      const callPoints = silent ? requestSilent : request;
+      callPoints('fetchUserPoints')
         .then(({ data }) => {
           this.setData({
             pointsBalance: Number(data?.balance) || 0,
@@ -149,8 +150,9 @@ Page({
     wx.navigateTo({ url: '/pages/user/points/index' });
   },
 
-  fetUseriInfoHandle() {
-    return fetchUserCenter().then(({ userInfo, countsData, orderTagInfos: orderInfo, customerServiceInfo }) => {
+  fetUseriInfoHandle({ silent = false } = {}) {
+    return fetchUserCenter({ silent }).then(({ userInfo, countsData, orderTagInfos: orderInfo, customerServiceInfo }) => {
+      this.usercenterLoaded = true;
       // eslint-disable-next-line no-unused-expressions
       menuData?.[0].forEach((v) => {
         countsData.forEach((counts) => {

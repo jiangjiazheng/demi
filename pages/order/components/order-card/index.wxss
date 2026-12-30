@@ -1,15 +1,18 @@
 .order-card {
-  margin: 24rpx 0;
-  padding: 24rpx 32rpx 24rpx;
-  background-color: white;
-  border-radius: 8rpx;
+  margin: 20rpx 24rpx;
+  padding: 24rpx 28rpx;
+  background-color: var(--dm-card, #ffffff);
+  border-radius: 20rpx;
+  box-shadow: 0 4rpx 16rpx rgba(26, 34, 51, 0.04);
 }
 .order-card .header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 16rpx;
-  margin-bottom: 24rpx;
+  padding-bottom: 18rpx;
+  margin-bottom: 20rpx;
+  border-bottom: 1rpx solid #edf0f5;
 }
 .order-card .header .store-name {
   flex: 1;
@@ -17,7 +20,7 @@
   overflow: hidden;
   font-size: 28rpx;
   font-weight: normal;
-  color: #333333;
+  color: var(--dm-text, #1a2233);
   display: flex;
   align-items: center;
   line-height: 40rpx;
@@ -39,13 +42,23 @@
   flex-shrink: 0;
   white-space: nowrap;
   font-size: 26rpx;
+  font-weight: 500;
   line-height: 40rpx;
-  color: #fa4126;
+  color: var(--dm-brand, #134e7a);
+}
+.order-card .header .order-status--pending {
+  color: #d97706;
+}
+.order-card .header .order-status--done {
+  color: var(--dm-text-sub, #5c6b7e);
+}
+.order-card .header .order-status--danger {
+  color: var(--dm-accent, #f54a1c);
 }
 .order-card .more-mask {
   padding: 20rpx 0;
   text-align: center;
-  background-color: white;
-  color: #fa4126;
+  background-color: var(--dm-card, #ffffff);
+  color: var(--dm-brand, #134e7a);
   font-size: 24rpx;
 }

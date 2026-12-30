@@ -21,6 +21,10 @@
       {
         "type": "folder",
         "value": "scripts"
+      },
+      {
+        "type": "folder",
+        "value": "generated-images"
       }
     ],
     "include": [

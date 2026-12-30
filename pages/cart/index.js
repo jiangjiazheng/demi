@@ -85,7 +85,8 @@ Page({
 
   onShow() {
     this.getTabBar()?.init();
-    this.retryLoad();
+    const silent = Boolean(this.data.cartGroupData);
+    this.refreshData({ silent }).catch((error) => this.showError(error));
   },
 
   retryLoad() {
@@ -108,7 +109,9 @@ Page({
     try {
       ({ data } = await fetchCartGroupData(undefined, fetchOptions));
     } catch (error) {
-      if (this.cartRefresh === refresh) this.setData({ cartGroupData: null, cartLoadError: true });
+      if (this.cartRefresh === refresh && !(fetchOptions.silent && this.data.cartGroupData)) {
+        this.setData({ cartGroupData: null, cartLoadError: true });
+      }
       throw error;
     }
     if (this.cartRefresh !== refresh) return;
@@ -241,6 +244,7 @@ Page({
   applyOptimisticQuantity(targetKey, nextQty) {
     const current = this.data.cartGroupData;
     if (!current?.storeGoods) return;
+    this.cartRefresh = (this.cartRefresh || 0) + 1;
     const replace = (item) => (item.extKey === targetKey ? { ...item, quantity: nextQty } : item);
     const updated = {
       ...current,
@@ -337,6 +341,7 @@ Page({
   applyOptimisticSelection(matcher, isSelected) {
     const current = this.data.cartGroupData;
     if (!current?.storeGoods) return;
+    this.cartRefresh = (this.cartRefresh || 0) + 1;
     const toggle = (item, store) => {
       if (!matcher(item, store)) return item;
       const shortage = Number(item.quantity) > Number(item.stockQuantity);

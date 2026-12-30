@@ -1,35 +1,59 @@
 .order-sure {
   box-sizing: border-box;
-  background: #f6f6f6;
-  padding: 24rpx 0 calc(env(safe-area-inset-bottom) + 136rpx);
+  background: var(--dm-bg, #f5f7fa);
+  padding: 20rpx 0 calc(env(safe-area-inset-bottom) + 136rpx);
   min-height: 100vh;
 }
 
 .delivery-switch-card {
+  position: relative;
   display: flex;
-  gap: 16rpx;
   margin: 0 24rpx 20rpx;
-  padding: 8rpx;
-  background: #e9eff5;
-  border-radius: 16rpx;
+  padding: 6rpx;
+  background: #edf0f5;
+  border-radius: 999rpx;
+}
+
+.delivery-switch-thumb {
+  position: absolute;
+  top: 6rpx;
+  left: 6rpx;
+  width: calc(50% - 6rpx);
+  height: 68rpx;
+  border-radius: 999rpx;
+  background: var(--dm-card, #ffffff);
+  box-shadow: 0 2rpx 10rpx rgba(26, 34, 51, 0.08);
+  transform: translateX(0);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.delivery-switch-thumb.is-pickup {
+  transform: translateX(100%);
 }
 
 .delivery-switch-item {
+  position: relative;
+  z-index: 1;
   flex: 1;
   height: 68rpx;
   line-height: 68rpx;
   text-align: center;
   font-size: 26rpx;
   font-weight: 500;
-  color: #4f6174;
-  border-radius: 12rpx;
+  color: var(--dm-text-sub, #5c6b7e);
+  border-radius: 999rpx;
+  transition: color 0.2s ease;
 }
 
 .delivery-switch-item.is-active {
-  background: #ffffff;
-  color: #134e7a;
-  font-weight: 700;
-  box-shadow: 0 2rpx 8rpx rgba(19, 78, 122, 0.1);
+  color: var(--dm-text, #1a2233);
+  font-weight: 600;
+}
+
+.order-sure .is-updating {
+  opacity: 0.5;
+  transition: opacity 0.2s ease;
 }
 
 .pickup-card {
@@ -89,7 +113,7 @@
   align-items: center;
 }
 .order-sure .wx-pay-cover .wx-pay .price {
-  color: #fa4126;
+  color: var(--dm-accent, #f54a1c);
   font-weight: bold;
   font-size: 63rpx;
   line-height: 88rpx;
@@ -99,7 +123,7 @@
   height: 80rpx;
   width: 240rpx;
   border-radius: 40rpx;
-  background-color: #fa4126;
+  background-color: var(--dm-accent, #f54a1c);
   color: #ffffff;
   line-height: 80rpx;
   font-weight: bold;
@@ -110,6 +134,12 @@
   background: #cccccc;
 }
 
+.order-wrapper {
+  margin: 20rpx 24rpx 0;
+  border-radius: 24rpx;
+  overflow: hidden;
+  box-shadow: 0 4rpx 16rpx rgba(19, 78, 122, 0.04);
+}
 .order-wrapper .store-wrapper {
   width: 100%;
   height: 96rpx;
@@ -124,6 +154,20 @@
 }
 .order-wrapper .store-wrapper .store-logo {
   margin-right: 16rpx;
+}
+.order-wrapper .store-wrapper .store-name {
+  font-weight: 600;
+  color: var(--dm-text, #1a2233);
+}
+.order-wrapper .store-wrapper .store-offline-tag {
+  margin-left: 14rpx;
+  padding: 4rpx 14rpx;
+  border-radius: 8rpx;
+  background: var(--dm-bg, #f5f7fa);
+  color: var(--dm-text-sub, #5c6b7e);
+  font-size: 22rpx;
+  font-weight: 400;
+  line-height: 30rpx;
 }
 .order-wrapper .goods-wrapper {
   width: 100%;
@@ -181,9 +225,12 @@
 }
 
 .order-sure .pay-detail {
-  background-color: #ffffff;
-  padding: 16rpx 32rpx;
-  width: 100%;
+  background-color: var(--dm-card, #ffffff);
+  padding: 16rpx 28rpx;
+  margin: 20rpx 24rpx 0;
+  border-radius: 24rpx;
+  box-shadow: 0 4rpx 16rpx rgba(19, 78, 122, 0.04);
+  overflow: hidden;
   box-sizing: border-box;
 }
 
@@ -217,11 +264,11 @@
   font-weight: bold;
 }
 .order-sure .pay-detail .pay-item .primary {
-  color: #fa4126;
+  color: var(--dm-accent, #f54a1c);
 }
 
 .add-notes .add-notes__content {
-  --td-textarea-background-color: #f5f5f5;
+  --td-textarea-background-color: var(--dm-bg, #f5f7fa);
 }
 
 .add-notes .t-textarea__placeholder {
@@ -270,16 +317,16 @@
   height: 200%;
   transform: scale(0.5);
   transform-origin: 0 0;
-  border-top: 2rpx solid #f5f5f5;
+  border-top: 2rpx solid #edf0f5;
 }
 .order-sure .pay-amount .order-num {
-  color: #999999;
+  color: var(--dm-text-muted, #99a6b5);
   padding-right: 8rpx;
 }
 
 .order-sure .pay-amount .total-price {
   font-size: 36rpx;
-  color: #fa4126;
+  color: var(--dm-accent, #f54a1c);
   font-weight: bold;
   padding-left: 8rpx;
 }

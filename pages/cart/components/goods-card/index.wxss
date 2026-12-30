@@ -51,7 +51,7 @@
   width: 100%;
   margin-top: 16rpx;
   text-align: right;
-  color: #fa4126;
+  color: var(--dm-accent, #f54a1c);
   font-size: 24rpx;
   line-height: 32rpx;
   font-weight: bold;
@@ -75,7 +75,7 @@
 }
 .wr-goods-card__desc {
   font-size: 24rpx;
-  color: #f5f5f5;
+  color: var(--dm-text-sub, #5c6b7e);
   line-height: 40rpx;
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -94,9 +94,9 @@
   display: flex;
   align-self: flex-start;
   flex-direction: row;
-  background: #f5f5f5;
+  background: var(--dm-bg, #f5f7fa);
   border-radius: 8rpx;
-  padding: 4rpx 8rpx;
+  padding: 4rpx 10rpx;
 }
 .wr-goods-card__specs__desc-text {
   height: 100%;
@@ -128,10 +128,10 @@
   margin: 16rpx 0 0 0;
 }
 .wr-goods-card__tag {
-  color: #fa550f;
-  background: transparent;
+  color: var(--dm-accent, #f54a1c);
+  background: var(--dm-accent-soft, #fff4ee);
   font-size: 20rpx;
-  border: 1rpx solid #fa550f;
+  border: 1rpx solid var(--dm-accent-border, #ffd7c2);
   padding: 0 8rpx;
   height: 30rpx;
   line-height: 30rpx;
@@ -158,7 +158,7 @@
   white-space: nowrap;
   font-weight: bold;
   order: 1;
-  color: #fa4126;
+  color: var(--dm-accent, #f54a1c);
   font-size: 36rpx;
   margin: 0;
   line-height: 48rpx;
@@ -226,7 +226,7 @@
 }
 .wr-goods-card.vertical .wr-goods-card__price {
   order: 2;
-  color: #fa4126;
+  color: var(--dm-accent, #f54a1c);
   margin: 20rpx 0 0 0;
 }
 .wr-goods-card.vertical .wr-goods-card__origin-price {
@@ -253,10 +253,10 @@
   width: 80rpx;
   height: 40rpx;
   border-radius: 20rpx;
-  border: 2rpx solid #fa4126;
+  border: 2rpx solid var(--dm-accent, #f54a1c);
   line-height: 40rpx;
   text-align: center;
-  color: #fa4126;
+  color: var(--dm-accent, #f54a1c);
 }
 
 .wr-goods-card.horizontal-wrap .wr-goods-card__pricing-row {
