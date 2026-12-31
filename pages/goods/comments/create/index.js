@@ -1,4 +1,3 @@
-import { config } from '../../../../config/index';
 import { request } from '../../../../services/_utils/request';
 import Toast from 'tdesign-miniprogram/toast/index';
 Page({
@@ -78,21 +77,19 @@ Page({
   async onSubmitBtnClick() {
     const { isAllowedSubmit } = this.data;
     if (!isAllowedSubmit || this.submitting) return;
-    if (!config.useMock) {
-      if (this.data.uploadFiles.length) {
-        wx.showToast({ title: '当前评价接口仅支持文字，请先移除图片', icon: 'none' });
-        return;
-      }
-      this.submitting = true;
-      try {
-        await request('submitComment', { orderNo: this.orderNo, skuId: this.skuId, content: this.textAreaValue,
-          score: this.data.goodRateValue, isAnonymous: this.data.isAnonymous });
-      } catch (error) {
-        wx.showToast({ title: error.message || '评价提交失败', icon: 'none' });
-        return;
-      } finally {
-        this.submitting = false;
-      }
+    if (this.data.uploadFiles.length) {
+      wx.showToast({ title: '当前评价接口仅支持文字，请先移除图片', icon: 'none' });
+      return;
+    }
+    this.submitting = true;
+    try {
+      await request('submitComment', { orderNo: this.orderNo, skuId: this.skuId, content: this.textAreaValue,
+        score: this.data.goodRateValue, isAnonymous: this.data.isAnonymous });
+    } catch (error) {
+      wx.showToast({ title: error.message || '评价提交失败', icon: 'none' });
+      return;
+    } finally {
+      this.submitting = false;
     }
     Toast({
       context: this,

@@ -1,6 +1,6 @@
 import Toast from 'tdesign-miniprogram/toast/index';
 import { fetchDeliveryAddress, saveDeliveryAddress } from '../../../../services/address/fetchAddress';
-import { areaData, config } from '../../../../config/index';
+import { areaData } from '../../../../config/index';
 import { resolveAddress, rejectAddress } from '../../../../services/address/edit';
 
 const innerPhoneReg = '^1(?:3\\d|4[4-9]|5[0-35-9]|6[67]|7[0-8]|8\\d|9\\d)\\d{8}$';
@@ -65,7 +65,7 @@ Page({
 
   init(id) {
     if (id) {
-      this.editAddressId = config.useMock ? Number(id) : id;
+      this.editAddressId = id;
       this.getAddressDetail();
     }
   },
@@ -475,8 +475,8 @@ Page({
     };
     this.saving = true;
     try {
-      const saved = config.useMock ? address : await saveDeliveryAddress(address);
-      if (!config.useMock && !(saved?.addressId || saved?.id)) {
+      const saved = await saveDeliveryAddress(address);
+      if (!(saved?.addressId || saved?.id)) {
         throw new Error('保存接口未返回收货地址编号');
       }
       this.hasSava = true;

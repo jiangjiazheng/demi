@@ -1,5 +1,3 @@
-import { config } from '../../../config/index';
-import { dataSource } from '../../../config/data-source';
 import { request } from '../../../services/_utils/request';
 import { fetchPerson } from '../../../services/usercenter/fetchPerson';
 import { phoneEncryption } from '../../../utils/util';
@@ -7,7 +5,6 @@ import Toast from 'tdesign-miniprogram/toast/index';
 
 Page({
   data: {
-    useMock: config.useMock,
     personInfo: {
       avatarUrl: '',
       nickName: '',
@@ -71,7 +68,6 @@ Page({
         });
         break;
       case 'avatarUrl':
-        if (config.useMock) this.toModifyAvatar();
         break;
       default: {
         break;
@@ -93,9 +89,7 @@ Page({
     }
     this.savingPhone = true;
     try {
-      if (!config.useMock) {
-        await request('updateProfile', { phoneNumber: phone });
-      }
+      await request('updateProfile', { phoneNumber: phone });
       this.setData({
         phoneDialogVisible: false,
         rawPhoneNumber: phone,
@@ -155,13 +149,11 @@ Page({
   },
   async onConfirm(e) {
     const value = Number(Array.isArray(e.detail.value) ? e.detail.value[0] : e.detail.value);
-    if (!config.useMock) {
-      try {
-        await request('updateProfile', { gender: value });
-      } catch (error) {
-        wx.showToast({ title: error.message || '设置失败', icon: 'none' });
-        return;
-      }
+    try {
+      await request('updateProfile', { gender: value });
+    } catch (error) {
+      wx.showToast({ title: error.message || '设置失败', icon: 'none' });
+      return;
     }
     this.setData(
       {

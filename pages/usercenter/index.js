@@ -79,7 +79,7 @@ const orderTagInfos = [
 
 const getDefaultData = () => ({
   showMakePhone: false,
-  canIssuePricingReference: !config.useMock && dataSource.mode === 'cloud',
+  canIssuePricingReference: dataSource.mode === 'cloud',
   userInfo: {
     avatarUrl: '',
     nickName: '正在登录...',
@@ -133,7 +133,7 @@ Page({
 
   init({ silent = false } = {}) {
     this.fetUseriInfoHandle({ silent });
-    if (!config.useMock && dataSource.mode === 'cloud') {
+    if (dataSource.mode === 'cloud') {
       const callPoints = silent ? requestSilent : request;
       callPoints('fetchUserPoints')
         .then(({ data }) => {
@@ -222,7 +222,7 @@ Page({
     const status = e.detail.tabType;
 
     if (status === 0) {
-      if (!config.useMock && dataSource.mode === 'cloud') {
+      if (dataSource.mode === 'cloud') {
         wx.navigateTo({ url: '/pages/order/order-list/index?status=90' });
       } else {
         wx.navigateTo({ url: '/pages/order/after-service-list/index' });

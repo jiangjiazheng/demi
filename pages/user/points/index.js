@@ -1,4 +1,3 @@
-import { config } from '../../../config/index';
 import { request } from '../../../services/_utils/request';
 
 const typeLabels = {
@@ -36,12 +35,7 @@ Page({
   async loadPoints() {
     this.setData({ loading: true, error: '' });
     try {
-      let data;
-      if (config.useMock) {
-        data = { balance: 0, totalEarned: 0, totalDeducted: 0, records: [] };
-      } else {
-        ({ data } = await request('fetchUserPoints'));
-      }
+      const { data } = await request('fetchUserPoints');
       const records = (data?.records || []).map((item) => ({
         ...item,
         typeLabel: typeLabels[item.type] || '积分变动',

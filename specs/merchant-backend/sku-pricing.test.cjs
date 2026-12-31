@@ -569,7 +569,6 @@ test('confirm page blocks stale submits, retries quote explicitly and waits for 
   let page;
   runInNewContext(source('pay.js').replace(/^export /gm, '') + '\n' + source('index.js'), {
     Page: (options) => { page = options; },
-    config: { useMock: false },
     dataSource: { mode: 'cloud' },
     fetchSettleDetail: (params) => queue(quotes, params),
     dispatchCommitPay: (params) => queue(submits, params),

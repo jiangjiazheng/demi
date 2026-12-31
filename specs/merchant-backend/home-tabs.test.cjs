@@ -156,7 +156,6 @@ test('home page refreshes tab order silently on onShow and recovers when active 
   let page;
   runInNewContext(read('pages/home/home.js').replace(/^import .*;$/gm, ''), {
     Page(options) { page = options; },
-    config: { useMock: false },
     fetchHome: async () => structuredClone(homePayload),
     fetchGoodsList: async () => {
       goodsCalls += 1;

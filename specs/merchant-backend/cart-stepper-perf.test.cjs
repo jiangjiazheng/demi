@@ -19,7 +19,6 @@ async function createCartPage({ cartPayload, updateCartImpl, fetchImpl }) {
   runInNewContext(read('pages/cart/index.js').replace(/^import .*;$/gm, ''), {
     Page(options) { page = options; },
     Dialog: { confirm: () => Promise.resolve() },
-    config: { useMock: false },
     dataSource: { mode: 'cloud', cloudEnv: 'test' },
     withRequestLoading: (fn, title) => { loadingTitles.push(title); return fn(); },
     cartItems: (data) => data.storeGoods.flatMap((s) => s.promotionGoodsList.flatMap((g) => g.goodsPromotionList)),

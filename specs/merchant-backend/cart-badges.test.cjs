@@ -9,7 +9,7 @@ const url = (contents) => 'data:text/javascript;base64,' + Buffer.from(contents)
 async function loadCartModule() {
   const source = read('services/cart/cart.js')
     .replace("'../_utils/request'", JSON.stringify(url('export async function request() { throw new Error("unexpected request"); } export async function requestSilent() { throw new Error("unexpected request"); }')))
-    .replace("'../../config/index'", JSON.stringify(url('export const config = { useMock: false };')));
+    .replace("'../../config/index'", JSON.stringify(url('export const config = {};')));
   return import(url(source));
 }
 

@@ -9,7 +9,6 @@
       t-class-left="order-group__left"
     >
       <button
-        wx:if="{{!useMock}}"
         slot="note"
         class="avatar-btn"
         open-type="chooseAvatar"
@@ -20,12 +19,6 @@
           <t-icon name="user" size="44rpx" color="#134E7A" />
         </view>
       </button>
-      <block wx:else slot="note">
-        <t-image wx:if="{{personInfo.avatarUrl}}" src="{{personInfo.avatarUrl}}" t-class="avatarUrl" mode="aspectFill" />
-        <view wx:else class="avatar-placeholder">
-          <t-icon name="user" size="44rpx" color="#134E7A" />
-        </view>
-      </block>
     </t-cell>
     <t-cell
       title="昵称"
@@ -56,9 +49,6 @@
       t-class-left="order-group__left"
     />
   </t-cell-group>
-</view>
-<view wx:if="{{useMock}}" class="person-info__wrapper">
-  <view class="person-info__btn" bind:tap="openUnbindConfirm"> 切换账号登录 </view>
 </view>
 <t-dialog
   visible="{{phoneDialogVisible}}"

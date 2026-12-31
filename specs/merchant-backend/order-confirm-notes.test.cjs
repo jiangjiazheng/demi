@@ -16,7 +16,6 @@ function loadOrderConfirm() {
   let page;
   runInNewContext(jsSource('pay.js').replace(/^export /gm, '') + '\n' + jsSource('index.js'), {
     Page: (options) => { page = options; },
-    config: { useMock: false },
     dataSource: { mode: 'cloud' },
     fetchSettleDetail: (params) => queue(quotes, params),
     dispatchCommitPay: (params) => queue(submits, params),

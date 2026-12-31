@@ -1,4 +1,3 @@
-import { config } from '../../../config/index';
 import Dialog from 'tdesign-miniprogram/dialog/index';
 import Toast from 'tdesign-miniprogram/toast/index';
 
@@ -97,11 +96,6 @@ export const payFail = (payOrderInfo, resultMsg) => {
 
 // 微信支付方式
 export const wechatPayOrder = (payOrderInfo) => {
-  if (config.useMock) {
-    paySuccess(payOrderInfo);
-    return Promise.resolve();
-  }
-
   try {
     const payInfo = typeof payOrderInfo.payInfo === 'string' ? JSON.parse(payOrderInfo.payInfo) : payOrderInfo.payInfo;
     const { timeStamp, nonceStr, signType, paySign } = payInfo || {};

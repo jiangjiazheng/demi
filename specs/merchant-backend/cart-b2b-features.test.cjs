@@ -178,7 +178,6 @@ test('cart page manage mode isolates manage selection from checkout selection an
   runInNewContext(read('pages/cart/index.js').replace(/^import .*;$/gm, ''), {
     Page(options) { page = options; },
     Dialog: { confirm: () => Promise.resolve() },
-    config: { useMock: false },
     dataSource: { mode: 'cloud', cloudEnv: 'test' },
     withRequestLoading: (fn) => fn(),
     cartItems: (data) => data.storeGoods.flatMap((s) => s.promotionGoodsList.flatMap((g) => g.goodsPromotionList)),

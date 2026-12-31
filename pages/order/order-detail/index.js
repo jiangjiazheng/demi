@@ -1,6 +1,5 @@
 import { getCustomerServicePhone } from '../../../services/usercenter/customerService';
 import { dataSource } from '../../../config/data-source';
-import { config } from '../../../config/index';
 import { request } from '../../../services/_utils/request';
 import { formatTime } from '../../../utils/util';
 import { OrderStatus, LogisticsIconMap } from '../config';
@@ -140,13 +139,13 @@ Page({
         formatCreateTime: formatTime(parseFloat(`${order.createTime}`), 'YYYY-MM-DD HH:mm'), // 格式化订单创建时间
         countDownTime: this.computeCountDownTime(order),
         addressEditable:
-          (config.useMock || dataSource.mode !== 'cloud') &&
+          dataSource.mode !== 'cloud' &&
           [OrderStatus.PENDING_PAYMENT, OrderStatus.PENDING_DELIVERY].includes(order.orderStatus) &&
           order.orderSubStatus !== -1, // 订单正在取消审核时不允许修改地址（但是返回的状态码与待发货一致）
         isPaid: order.paymentMethod === 'offline' ? [2, 3, 4].includes(Number(order.payStatus)) : !!order.paymentVO.paySuccessTime,
         invoiceStatus: this.datermineInvoiceStatus(order),
         invoiceDesc: order.invoiceDesc,
-        showInvoice: config.useMock || dataSource.mode !== 'cloud' || order.invoiceVO?.invoiceType === 5,
+        showInvoice: dataSource.mode !== 'cloud' || order.invoiceVO?.invoiceType === 5,
         invoiceType: order.invoiceVO?.invoiceType === 5 ? '电子普通发票' : '不开发票', //是否开票 0-不开 5-电子发票
         logisticsNodes: this.flattenNodes(order.trajectoryVos || []),
       });
@@ -213,16 +212,8 @@ Page({
   onEditAddressTap() {
     getAddressPromise()
       .then(async (address) => {
-        if (!config.useMock) {
-          await request('changeOrderAddress', { orderNo: this.orderNo, addressId: address.addressId || address.id });
-          await this.getDetail();
-          return;
-        }
-        this.setData({
-          'order.logisticsVO.receiverName': address.name,
-          'order.logisticsVO.receiverPhone': address.phone,
-          '_order.receiverAddress': address.address,
-        });
+        await request('changeOrderAddress', { orderNo: this.orderNo, addressId: address.addressId || address.id });
+        await this.getDetail();
       })
       .catch((error) => {
         if (error.message !== 'cancel') wx.showToast({ title: error.message || '修改地址失败', icon: 'none' });

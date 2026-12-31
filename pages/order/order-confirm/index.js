@@ -1,11 +1,10 @@
 import Toast from 'tdesign-miniprogram/toast/index';
 import { dataSource } from '../../../config/data-source';
-import { config } from '../../../config/index';
 import { fetchSettleDetail } from '../../../services/order/orderConfirm';
 import { commitPay, wechatPayOrder } from './pay';
 import { getAddressPromise } from '../../../services/address/list';
 
-const isCloudCheckout = !config.useMock && dataSource.mode === 'cloud';
+const isCloudCheckout = dataSource.mode === 'cloud';
 const stripeImg = `https://demi-photo.tos-cn-guangzhou.volces.com/goods/ui/stripe.png`;
 
 Page({

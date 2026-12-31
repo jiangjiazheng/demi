@@ -1,4 +1,3 @@
-import { config } from '../../config/index';
 import { fetchHome } from '../../services/home/home';
 import { fetchGoodsList } from '../../services/good/fetchGoods';
 
@@ -63,14 +62,14 @@ Page({
       this.homeConfigFailed = false;
       this.homeInitialized = true;
       const tabs = tabList || [];
-      const resolvedActivity = !config.useMock && typeof activityImg === 'string' ? activityImg : '';
+      const resolvedActivity = typeof activityImg === 'string' ? activityImg : '';
       const snapshot = JSON.stringify({ swiper, tabList: tabs, activityImg: resolvedActivity, defaultTabKey: defaultTabKey ?? null });
       if (silent && snapshot === this.homeSnapshot) return;
       this.homeSnapshot = snapshot;
       const previousKey = this.data.activeTabKey;
       const activeTab = tabs.find((tab) => tab.key === previousKey)
-        || (!config.useMock && defaultTabKey != null && tabs.find((tab) => tab.key === defaultTabKey))
-        || (!config.useMock && tabs.find((tab) => tab.text === '夏日防晒'))
+        || (defaultTabKey != null && tabs.find((tab) => tab.key === defaultTabKey))
+        || tabs.find((tab) => tab.text === '夏日防晒')
         || tabs[0];
       const nextKey = activeTab?.key ?? null;
       this.setData({
@@ -128,13 +127,11 @@ Page({
     } : undefined;
 
     try {
-      const nextList = config.useMock
-        ? await fetchGoodsList((Math.max(0, tabIndex) + pageIndex - 1) * pageSize, pageSize)
-        : await fetchGoodsList(pageIndex, pageSize, filter);
+      const nextList = await fetchGoodsList(pageIndex, pageSize, filter);
       if (this.goodsRequestId !== requestId) return;
       this.setData({
         goodsList: fresh ? nextList : this.data.goodsList.concat(nextList),
-        goodsListLoadStatus: !config.useMock && nextList.length < pageSize ? 2 : 0,
+        goodsListLoadStatus: nextList.length < pageSize ? 2 : 0,
       });
 
       this.goodListPagination.index = pageIndex;

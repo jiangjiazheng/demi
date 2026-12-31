@@ -1,6 +1,5 @@
 /* eslint-disable no-param-reassign */
 import { fetchDeliveryAddressList, deleteDeliveryAddress } from '../../../../services/address/fetchAddress';
-import { config } from '../../../../config/index';
 import Toast from 'tdesign-miniprogram/toast/index';
 import { resolveAddress, rejectAddress } from '../../../../services/address/list';
 import { getAddressPromise } from '../../../../services/address/edit';
@@ -110,21 +109,13 @@ Page({
   },
   async deleteAddressHandle(e) {
     const id = e.detail?.id ?? e.currentTarget.dataset.id;
-    if (!config.useMock) {
-      try {
-        await deleteDeliveryAddress(id);
-        await this.getAddressList();
-        wx.showToast({ title: '地址删除成功', icon: 'success' });
-      } catch (error) {
-        wx.showToast({ title: error.message || '地址删除失败', icon: 'none' });
-      }
-      return;
+    try {
+      await deleteDeliveryAddress(id);
+      await this.getAddressList();
+      wx.showToast({ title: '地址删除成功', icon: 'success' });
+    } catch (error) {
+      wx.showToast({ title: error.message || '地址删除失败', icon: 'none' });
     }
-    this.setData({
-      addressList: this.data.addressList.filter((address) => address.id !== id),
-      deleteID: '',
-      showDeleteConfirm: false,
-    });
   },
   editAddressHandle({ detail }) {
     this.waitForNewAddress();
@@ -155,50 +146,7 @@ Page({
         if (this.selectMode && this.data.isOrderSure) {
           return this.selectHandle({ detail: newAddress });
         }
-        if (!config.useMock) return this.getAddressList();
-        let addressList = [...this.data.addressList];
-
-        newAddress.phoneNumber = newAddress.phone;
-        newAddress.address = `${newAddress.provinceName}${newAddress.cityName}${newAddress.districtName}${newAddress.detailAddress}`;
-        newAddress.tag = newAddress.addressTag;
-
-        if (!newAddress.addressId) {
-          newAddress.id = `${addressList.length}`;
-          newAddress.addressId = `${addressList.length}`;
-
-          if (newAddress.isDefault === 1) {
-            addressList = addressList.map((address) => {
-              address.isDefault = 0;
-
-              return address;
-            });
-          } else {
-            newAddress.isDefault = 0;
-          }
-
-          addressList.push(newAddress);
-        } else {
-          addressList = addressList.map((address) => {
-            if (address.addressId === newAddress.addressId) {
-              return newAddress;
-            }
-            return address;
-          });
-        }
-
-        addressList.sort((prevAddress, nextAddress) => {
-          if (prevAddress.isDefault && !nextAddress.isDefault) {
-            return -1;
-          }
-          if (!prevAddress.isDefault && nextAddress.isDefault) {
-            return 1;
-          }
-          return 0;
-        });
-
-        this.setData({
-          addressList: addressList,
-        });
+        return this.getAddressList();
       })
       .catch((e) => {
         if (e.message !== 'cancel') {

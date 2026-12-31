@@ -1,4 +1,3 @@
-import { config } from '../../../config/index';
 import {
   clearSearchHistory,
   getSearchHistory,
@@ -53,25 +52,13 @@ Page({
   async confirm() {
     const { historyWords } = this.data;
     const { deleteType, deleteIndex } = this;
-    if (!config.useMock) {
-      try {
-        if (deleteType === 0 && historyWords[deleteIndex] === undefined) return;
-        await clearSearchHistory(deleteType === 0 ? historyWords[deleteIndex] : null);
-        await this.queryHistory();
-        this.setData({ dialogShow: false });
-      } catch (error) {
-        wx.showToast({ title: error.message || '搜索历史删除失败', icon: 'none' });
-      }
-      return;
-    }
-    historyWords.splice(deleteIndex, 1);
-    if (deleteType === 0) {
-      this.setData({
-        historyWords,
-        dialogShow: false,
-      });
-    } else {
-      this.setData({ historyWords: [], dialogShow: false });
+    try {
+      if (deleteType === 0 && historyWords[deleteIndex] === undefined) return;
+      await clearSearchHistory(deleteType === 0 ? historyWords[deleteIndex] : null);
+      await this.queryHistory();
+      this.setData({ dialogShow: false });
+    } catch (error) {
+      wx.showToast({ title: error.message || '搜索历史删除失败', icon: 'none' });
     }
   },
 

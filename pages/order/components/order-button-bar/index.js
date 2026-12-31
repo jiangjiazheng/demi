@@ -1,5 +1,4 @@
 import { dataSource } from '../../../../config/data-source';
-import { config } from '../../../../config/index';
 import { request } from '../../../../services/_utils/request';
 import { updateCart } from '../../../../services/cart/cart';
 import { dispatchConfirmReceived } from '../../../../services/order/applyService';
@@ -8,7 +7,7 @@ import Toast from 'tdesign-miniprogram/toast/index';
 import Dialog from 'tdesign-miniprogram/dialog/index';
 import { OrderButtonTypes } from '../../config';
 
-const isCloud = !config.useMock && dataSource.mode === 'cloud';
+const isCloud = dataSource.mode === 'cloud';
 const unavailable = new Set([OrderButtonTypes.PAY, OrderButtonTypes.COMMENT]);
 const RETURN_REASON_PRESETS = ['商品破损', '发错商品/规格', '多订了/不需要', '质量问题'];
 
@@ -150,25 +149,15 @@ Component({
     },
 
     onDelete() {
-      if (config.useMock) return;
       Dialog.confirm({ content: '确认删除这条订单记录？', confirmBtn: '确定', cancelBtn: '取消' })
         .then(() => this.saveOrderAction('deleteOrder', '订单已删除'))
         .catch(() => {});
     },
 
     onCancel() {
-      if (!config.useMock) {
-        Dialog.confirm({ content: '取消这笔待确认的订单？', confirmBtn: '确认', cancelBtn: '取消' })
-          .then(() => this.saveOrderAction('cancelOrder', '订单已取消'))
-          .catch(() => {});
-        return;
-      }
-      Toast({
-        context: this,
-        selector: '#t-toast',
-        message: '你点击了取消订单',
-        icon: 'check-circle',
-      });
+      Dialog.confirm({ content: '取消这笔待确认的订单？', confirmBtn: '确认', cancelBtn: '取消' })
+        .then(() => this.saveOrderAction('cancelOrder', '订单已取消'))
+        .catch(() => {});
     },
 
     onApplyCancel() {
@@ -195,15 +184,7 @@ Component({
         confirmBtn: '确认收货',
         cancelBtn: '取消',
       })
-        .then(() => {
-          if (!config.useMock) return this.saveOrderAction('dispatchConfirmReceived', '已确认收货');
-          Toast({
-            context: this,
-            selector: '#t-toast',
-            message: '你确认了确认收货',
-            icon: 'check-circle',
-          });
-        })
+        .then(() => this.saveOrderAction('dispatchConfirmReceived', '已确认收货'))
         .catch(() => {
           Toast({
             context: this,
@@ -215,20 +196,11 @@ Component({
     },
 
     onPay() {
-      if (!config.useMock) {
-        wx.showToast({ title: '待付款订单需由商户支付接口处理', icon: 'none' });
-        return;
-      }
-      Toast({
-        context: this,
-        selector: '#t-toast',
-        message: '你点击了去支付',
-        icon: 'check-circle',
-      });
+      wx.showToast({ title: '待付款订单需由商户支付接口处理', icon: 'none' });
     },
 
     async onBuyAgain(order) {
-      if (!config.useMock && Array.isArray(order?.goodsList) && order.goodsList.length) {
+      if (Array.isArray(order?.goodsList) && order.goodsList.length) {
         if (this.orderActionPending) return;
         this.orderActionPending = true;
         let added = 0;
@@ -266,16 +238,10 @@ Component({
         }
         return;
       }
-      Toast({
-        context: this,
-        selector: '#t-toast',
-        message: '你点击了再次购买',
-        icon: 'check-circle',
-      });
+      wx.showToast({ title: '原订单无可加购商品', icon: 'none' });
     },
 
     onCancelReturn(order) {
-      if (config.useMock) return;
       Dialog.confirm({ content: '确认撤销这笔退货申请？', confirmBtn: '确认撤销', cancelBtn: '再想想' })
         .then(() => this.saveOrderAction('cancelReturnOrder', '已撤销退货申请', { requestedAt: order.returnRequestedAt }))
         .catch(() => {});
@@ -436,16 +402,7 @@ Component({
     },
 
     onViewRefund() {
-      if (!config.useMock) {
-        wx.navigateTo({ url: '/pages/order/after-service-list/index' });
-        return;
-      }
-      Toast({
-        context: this,
-        selector: '#t-toast',
-        message: '你点击了查看退款',
-        icon: '',
-      });
+      wx.navigateTo({ url: '/pages/order/after-service-list/index' });
     },
 
     /** 添加订单评论 */

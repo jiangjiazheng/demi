@@ -1,9 +1,8 @@
 import { request } from '../_utils/request';
-import { config } from '../../config/index';
 import { dataSource } from '../../config/data-source';
 
 const historyKey = 'wholesale.searchHistory';
-const useLocalHistory = () => !config.useMock && dataSource.mode === 'cloud';
+const useLocalHistory = () => dataSource.mode === 'cloud';
 let initializeHistory;
 
 async function readLocalHistory() {
@@ -45,32 +44,12 @@ export async function clearSearchHistory(word) {
 }
 
 /** 获取搜索历史 */
-function mockSearchHistory() {
-  const { delay } = require('../_utils/delay');
-  const { getSearchHistory } = require('../../model/search');
-  return delay().then(() => getSearchHistory());
-}
-
-/** 获取搜索历史 */
 export function getSearchHistory() {
-  if (config.useMock) {
-    return mockSearchHistory();
-  }
   if (useLocalHistory()) return readLocalHistory().then(() => ({ historyWords: wx.getStorageSync(historyKey) }));
   return request('getSearchHistory');
 }
 
-/** 获取搜索历史 */
-function mockSearchPopular() {
-  const { delay } = require('../_utils/delay');
-  const { getSearchPopular } = require('../../model/search');
-  return delay().then(() => getSearchPopular());
-}
-
-/** 获取搜索历史 */
+/** 获取热门搜索 */
 export function getSearchPopular() {
-  if (config.useMock) {
-    return mockSearchPopular();
-  }
   return request('getSearchPopular');
 }
