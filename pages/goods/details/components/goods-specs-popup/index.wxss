@@ -248,11 +248,12 @@
   text-align: center;
   line-height: 80rpx;
   padding: 0 20rpx;
+  gap: 12rpx;
 }
 
 .popup-sku-actions .sku-operate {
   height: 80rpx;
-  width: 50%;
+  flex: 1;
   color: #fff;
   border-radius: 48rpx;
 }
@@ -261,7 +262,6 @@
   background-color: var(--dm-brand, #134e7a);
   color: #fff;
   border-radius: 48rpx;
-  margin-right: 12rpx;
 }
 
 .popup-sku-actions .sku-operate .sku-operate-addCart.disabled {

@@ -15,6 +15,8 @@ Page({
     loading: false,
     quoteLoading: false,
     quoteStatus: '',
+    dialogShow: false,
+    noteDraft: '',
     settleDetailData: {
       storeGoodsList: [], //正常下单商品列表
       outOfStockGoodsList: [], //库存不足商品
@@ -345,16 +347,23 @@ Page({
     });
   },
   onNotes(e) {
-    const { storenoteindex: storeNoteIndex } = e.currentTarget.dataset;
+    const rawIndex = e?.currentTarget?.dataset?.storenoteindex;
+    const storeNoteIndex = Number.isInteger(Number(rawIndex)) ? Number(rawIndex) : 0;
+    const currentRemark = this.data.storeInfoList[storeNoteIndex]?.remark ?? this.tempNoteInfo[storeNoteIndex] ?? '';
+    this.noteInfo[storeNoteIndex] = currentRemark;
+    this.tempNoteInfo[storeNoteIndex] = currentRemark;
     // 添加备注信息
     this.setData({
       dialogShow: true,
       storeNoteIndex,
+      noteDraft: currentRemark,
     });
   },
   onInput(e) {
     const { storeNoteIndex } = this.data;
-    this.noteInfo[storeNoteIndex] = e.detail.value;
+    const value = e?.detail?.value ?? '';
+    this.noteInfo[storeNoteIndex] = value;
+    this.setData({ noteDraft: value });
   },
   onBlur() {
     this.setData({
@@ -373,25 +382,29 @@ Page({
   },
   onNoteConfirm() {
     // 备注信息 确认按钮
-    const { storeInfoList, storeNoteIndex } = this.data;
+    const { storeInfoList, storeNoteIndex, noteDraft } = this.data;
     if (!storeInfoList[storeNoteIndex]) {
       this.setData({ dialogShow: false });
       return;
     }
-    this.tempNoteInfo[storeNoteIndex] = this.noteInfo[storeNoteIndex];
-    storeInfoList[storeNoteIndex].remark = this.noteInfo[storeNoteIndex];
+    const nextRemark = this.noteInfo[storeNoteIndex] ?? noteDraft ?? '';
+    this.tempNoteInfo[storeNoteIndex] = nextRemark;
+    storeInfoList[storeNoteIndex].remark = nextRemark;
 
     this.setData({
       dialogShow: false,
       storeInfoList,
+      noteDraft: nextRemark,
     });
   },
   onNoteCancel() {
     // 备注信息 取消按钮
-    const { storeNoteIndex } = this.data;
-    this.noteInfo[storeNoteIndex] = this.tempNoteInfo[storeNoteIndex];
+    const { storeInfoList, storeNoteIndex } = this.data;
+    const prevRemark = this.tempNoteInfo[storeNoteIndex] ?? storeInfoList[storeNoteIndex]?.remark ?? '';
+    this.noteInfo[storeNoteIndex] = prevRemark;
     this.setData({
       dialogShow: false,
+      noteDraft: prevRemark,
     });
   },
 

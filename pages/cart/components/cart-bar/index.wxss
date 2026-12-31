@@ -57,7 +57,8 @@
   text-align: center;
 }
 .cart-bar .disabled-btn {
-  background-color: #cccccc !important;
+  background: #cccccc !important;
+  box-shadow: none;
 }
 .cart-bar .hover-btn {
   opacity: 0.5;

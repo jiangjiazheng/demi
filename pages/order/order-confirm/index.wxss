@@ -59,8 +59,9 @@
 .pickup-card {
   margin: 0 24rpx 20rpx;
   padding: 12rpx 24rpx;
-  background: #ffffff;
-  border-radius: 16rpx;
+  background: var(--dm-card, #ffffff);
+  border-radius: 24rpx;
+  box-shadow: 0 4rpx 16rpx rgba(19, 78, 122, 0.04);
 }
 
 .pickup-card__row {
@@ -282,11 +283,11 @@
   margin-top: 32rpx;
 }
 
-.order-sure .add-notes .dialog__message {
+.add-notes .dialog__message {
   border-radius: 8rpx;
 }
 
-.order-sure .add-notes .dialog__button-cancel::after {
+.add-notes .dialog__button-cancel::after {
   border-right: 0;
 }
 

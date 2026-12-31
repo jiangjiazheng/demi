@@ -30,7 +30,7 @@
 	<view wx:else class="cart-bar__total flex1">
 		<text class="cart-bar__total--normal">已选 {{manageCount}} 件待删除</text>
 	</view>
-	<view wx:if="{{!managing}}" catchtap="handleToSettle" class="{{!isDisabled ? '' : 'disabled-btn'}} account-btn" hover-class="{{!isDisabled ? '' : 'hover-btn'}}">
+	<view wx:if="{{!managing}}" catchtap="handleToSettle" class="{{!isDisabled ? '' : 'disabled-btn'}} account-btn" hover-class="{{!isDisabled ? 'hover-btn' : ''}}">
 		去结算({{totalGoodsNum}})
 	</view>
 	<view wx:else catchtap="handleDeleteSelected" class="{{manageCount ? '' : 'disabled-btn'}} account-btn" hover-class="{{manageCount ? 'hover-btn' : ''}}">

@@ -146,9 +146,9 @@
         <t-icon name="chevron-right" size="32rpx" color="#BBBBBB" />
       </view>
     </view>
-    <view class="pay-item">
+    <view class="pay-item" data-storenoteindex="{{0}}" bindtap="onNotes">
       <text>订单备注</text>
-      <view class="pay-item__right" data-storenoteindex="{{0}}" catchtap="onNotes">
+      <view class="pay-item__right">
         <text class="pay-remark"
           >{{getNotes(storeInfoList, 0) ? getNotes(storeInfoList, 0) :'选填，建议先和商家沟通确认'}}</text
         >
@@ -171,32 +171,6 @@
       </view>
     </view>
   </view>
-  <t-dialog
-    t-class="add-notes"
-    title="填写备注信息"
-    visible="{{dialogShow}}"
-    confirm-btn="确认"
-    cancel-btn="取消"
-    t-class-content="add-notes__content"
-    t-class-confirm="dialog__button-confirm"
-    t-class-cancel="dialog__button-cancel"
-    bindconfirm="onNoteConfirm"
-    bindcancel="onNoteCancel"
-  >
-    <t-textarea
-      slot="content"
-      focus="{{dialogShow}}"
-      class="notes"
-      t-class="add-notes__textarea"
-      value="{{storeInfoList[storeNoteIndex] && storeInfoList[storeNoteIndex].remark}}"
-      placeholder="备注信息"
-      t-class-textarea="add-notes__textarea__font"
-      bindfocus="onFocus"
-      bindblur="onBlur"
-      bindchange="onInput"
-      maxlength="{{50}}"
-    />
-  </t-dialog>
   <t-popup visible="{{popupShow}}" placement="bottom" bind:visible-change="onPopupChange">
     <no-goods slot="content" bind:change="onSureCommit" settleDetailData="{{settleDetailData}}" />
   </t-popup>
@@ -208,5 +182,33 @@
     couponsShow="{{couponsShow}}"
   />
 </view>
+<t-dialog
+  t-class="add-notes"
+  title="填写备注信息"
+  visible="{{dialogShow}}"
+  confirm-btn="确认"
+  cancel-btn="取消"
+  t-class-content="add-notes__content"
+  t-class-confirm="dialog__button-confirm"
+  t-class-cancel="dialog__button-cancel"
+  bind:confirm="onNoteConfirm"
+  bind:cancel="onNoteCancel"
+  bind:close="onNoteCancel"
+>
+  <t-textarea
+    wx:if="{{dialogShow}}"
+    slot="content"
+    focus="{{dialogShow}}"
+    class="notes"
+    t-class="add-notes__textarea"
+    value="{{noteDraft}}"
+    placeholder="备注信息"
+    t-class-textarea="add-notes__textarea__font"
+    bind:focus="onFocus"
+    bind:blur="onBlur"
+    bind:change="onInput"
+    maxlength="{{50}}"
+  />
+</t-dialog>
 <t-toast id="t-toast" />
 <t-dialog id="t-dialog" />
