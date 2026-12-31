@@ -183,6 +183,7 @@
   />
 </view>
 <t-dialog
+  id="note-dialog"
   t-class="add-notes"
   title="填写备注信息"
   visible="{{dialogShow}}"

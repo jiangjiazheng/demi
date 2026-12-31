@@ -40,7 +40,7 @@ test('order-confirm note dialog initializes cleanly and sits outside loading wra
 
   // Note dialog sits after </view> of .order-sure and binds confirm/cancel/close
   const orderSureCloseIndex = wxml.lastIndexOf('</view>');
-  const noteDialogIndex = wxml.indexOf('<t-dialog\n  t-class="add-notes"');
+  const noteDialogIndex = wxml.indexOf('<t-dialog\n  id="note-dialog"\n  t-class="add-notes"');
   assert.ok(orderSureCloseIndex > 0 && noteDialogIndex > orderSureCloseIndex, 'add-notes dialog should be outside .order-sure');
 
   const noteDialogBlock = wxml.slice(noteDialogIndex, wxml.indexOf('</t-dialog>', noteDialogIndex));
