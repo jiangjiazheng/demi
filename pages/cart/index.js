@@ -162,6 +162,7 @@ Page({
       selectedGoodsCount: selected.reduce((sum, item) => sum + Number(item.quantity), 0),
       selectedPoints: selected.reduce((sum, item) => sum + Math.max(0, Math.floor(Number(item.pointsPerUnit) || 0)) * Number(item.quantity), 0),
     };
+    this.cartSyncDirty = false;
     this.setData(this.applyManageState(nextCartGroupData));
   },
 
@@ -281,7 +282,11 @@ Page({
           payloads.delete(key);
           this.lastCartWriteError = error;
           this.showError(error);
-          await this.refreshData({ silent: true, skipPendingWrites: true }).catch(() => {});
+          try {
+            await this.refreshData({ silent: true, skipPendingWrites: true });
+          } catch {
+            this.cartSyncDirty = true;
+          }
         }
       }
     }).catch((error) => {
@@ -329,7 +334,11 @@ Page({
       } catch (error) {
         this.lastCartWriteError = error;
         this.showError(error);
-        await this.refreshData({ silent: true, skipPendingWrites: true }).catch(() => {});
+        try {
+          await this.refreshData({ silent: true, skipPendingWrites: true });
+        } catch {
+          this.cartSyncDirty = true;
+        }
       }
     }).catch((error) => {
       this.lastCartWriteError = error;
@@ -499,12 +508,26 @@ Page({
     if (this.settling) return;
     this.settling = true;
     try {
+      const hadDirtyState = Boolean(this.cartSyncDirty);
       this.lastCartWriteError = null;
-      await withRequestLoading(() => this.flushPendingQuantityWrites(), '结算中…');
+      await withRequestLoading(async () => {
+        await this.flushPendingQuantityWrites();
+        if (!this.lastCartWriteError && this.cartSyncDirty) {
+          try {
+            await this.refreshData({ silent: true, skipPendingWrites: true });
+          } catch (error) {
+            this.lastCartWriteError = error;
+          }
+        }
+      }, '结算中…');
       if (this.lastCartWriteError) {
         const flushError = this.lastCartWriteError;
         this.lastCartWriteError = null;
         this.showError(flushError);
+        return;
+      }
+      if (hadDirtyState) {
+        this.showError(new Error('购物车数据已同步，请核对后重新结算'));
         return;
       }
       const goods = cartItems(this.data.cartGroupData || { storeGoods: [] })

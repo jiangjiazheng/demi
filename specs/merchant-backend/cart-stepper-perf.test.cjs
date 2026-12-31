@@ -483,3 +483,58 @@ test('in-flight silent onShow refresh does not overwrite optimistic quantity or 
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(page.data.cartGroupData.storeGoods[0].promotionGoodsList[0].goodsPromotionList[0].quantity, 5);
 });
+
+test('onToSettle blocks navigation after >300ms offline write+refresh failure and syncs once back online', async () => {
+  const cartPayload = {
+    storeGoods: [{
+      storeId: '1',
+      storeName: '德米',
+      promotionGoodsList: [{
+        promotionCode: 'EMPTY_PROMOTION',
+        goodsPromotionList: [
+          { spuId: '101', skuId: 's1', price: 8800, quantity: 1, stockQuantity: 10, isSelected: true },
+        ],
+      }],
+      shortageGoodsList: [],
+    }],
+    invalidGoodItems: [],
+  };
+  let offline = false;
+  const { page, navigated, toasts } = await createCartPage({
+    cartPayload,
+    fetchImpl: async () => {
+      if (offline) throw new Error('network offline');
+      return { data: structuredClone(cartPayload) };
+    },
+    updateCartImpl: async () => {
+      if (offline) throw new Error('network offline');
+    },
+  });
+  await page.refreshData();
+
+  offline = true;
+  const goods = page.data.cartGroupData.storeGoods[0].promotionGoodsList[0].goodsPromotionList[0];
+  page.onQuantityChange({ detail: { goods, quantity: 2 } });
+  // Wait past the 300ms debounce so the write and rollback refresh both fail offline
+  await new Promise((r) => setTimeout(r, 360));
+  assert.equal(page.cartSyncDirty, true);
+  assert.equal(page.data.cartGroupData.storeGoods[0].promotionGoodsList[0].goodsPromotionList[0].quantity, 2);
+
+  // Tapping settle while still offline must NOT navigate
+  await page.onToSettle();
+  assert.equal(navigated.length, 0);
+  assert.equal(toasts.at(-1)?.title, 'network offline');
+  assert.equal(page.cartSyncDirty, true);
+
+  // Once back online, tapping settle syncs real server quantity (1) and asks user to confirm before navigating
+  offline = false;
+  await page.onToSettle();
+  assert.equal(navigated.length, 0);
+  assert.equal(page.cartSyncDirty, false);
+  assert.equal(page.data.cartGroupData.storeGoods[0].promotionGoodsList[0].goodsPromotionList[0].quantity, 1);
+  assert.equal(toasts.at(-1)?.title, '购物车数据已同步，请核对后重新结算');
+
+  // Next settle tap succeeds cleanly
+  await page.onToSettle();
+  assert.equal(navigated.length, 1);
+});
